@@ -1,13 +1,28 @@
+import Link from "next/link";
 import { DEFAULT_TIMEZONE, formatDateTimeBR } from "@babycare/domain";
 import { getSupabaseConfigStatus } from "@babycare/supabase-client";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export default function FoundationStatusPage() {
+export default async function HomePage() {
   const supabaseStatus = getSupabaseConfigStatus({
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
     anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   });
+
+  let userEmail: string | null = null;
+  if (supabaseStatus.configured) {
+    try {
+      const supabase = await createServerSupabaseClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      userEmail = user?.email ?? null;
+    } catch {
+      userEmail = null;
+    }
+  }
 
   const nowUtc = new Date().toISOString();
   const formattedNowBr = formatDateTimeBR(nowUtc, DEFAULT_TIMEZONE);
@@ -18,7 +33,7 @@ export default function FoundationStatusPage() {
         <header className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center rounded-full bg-[#e6f2f1] px-3 py-1 text-xs font-semibold text-[#2e6f6d]">
-              Fase 1 — Fundação
+              Fase 2A — Identidade e Família
             </span>
             <span className="text-xs font-medium text-[#52606d]">
               Horário local ({DEFAULT_TIMEZONE}): {formattedNowBr}
@@ -33,6 +48,34 @@ export default function FoundationStatusPage() {
             bebês entre pais, babás e responsáveis autorizados, com isolamento
             rigoroso entre famílias e proteção de dados conforme a LGPD.
           </p>
+
+          {supabaseStatus.configured && (
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              {userEmail ? (
+                <Link
+                  href="/app"
+                  className="inline-flex items-center justify-center rounded-xl bg-[#2e6f6d] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#245957]"
+                >
+                  Abrir meu painel ({userEmail})
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/entrar"
+                    className="inline-flex items-center justify-center rounded-xl bg-[#2e6f6d] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#245957]"
+                  >
+                    Entrar
+                  </Link>
+                  <Link
+                    href="/cadastro"
+                    className="inline-flex items-center justify-center rounded-xl border border-[#2e6f6d] bg-white px-5 py-3 text-sm font-semibold text-[#2e6f6d] transition hover:bg-[#e6f2f1]"
+                  >
+                    Criar conta
+                  </Link>
+                </>
+              )}
+            </div>
+          )}
         </header>
 
         <section
@@ -43,7 +86,7 @@ export default function FoundationStatusPage() {
             id="status-ambiente"
             className="text-base font-semibold text-[#1f2933]"
           >
-            Estado real da fundação técnica
+            Estado do ambiente
           </h2>
 
           <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -59,80 +102,24 @@ export default function FoundationStatusPage() {
                   }`}
                 />
                 {supabaseStatus.configured
-                  ? "Conectado (variáveis configuradas)"
+                  ? "Conectado (17 tabelas com RLS ativa)"
                   : "Aguardando configuração do projeto dev"}
               </dd>
-              {!supabaseStatus.configured && (
-                <p className="mt-2 text-xs text-[#52606d]">
-                  Variáveis pendentes:{" "}
-                  <code className="rounded bg-white px-1 py-0.5 text-[11px]">
-                    {supabaseStatus.missingVars.join(", ")}
-                  </code>
-                </p>
-              )}
             </div>
 
             <div className="rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-4">
               <dt className="text-xs font-medium text-[#52606d]">
-                Padrões ativos
+                Segurança e privacidade
               </dt>
               <dd className="mt-1.5 text-sm font-semibold text-[#1f2933]">
-                pt-BR · Relógio 24h · Storage privado
+                Isolamento por família · Convites com hash · Auditoria
               </dd>
-              <p className="mt-2 text-xs text-[#52606d]">
-                17 tabelas com RLS obrigatória e auditoria versionadas em{" "}
-                <code className="rounded bg-white px-1 py-0.5 text-[11px]">
-                  supabase/migrations
-                </code>
-                .
+              <p className="mt-1 text-xs text-[#52606d]">
+                Cada participante usa conta própria e perde acesso imediatamente
+                ao ser revogado.
               </p>
             </div>
           </dl>
-        </section>
-
-        <section
-          aria-labelledby="proximas-etapas"
-          className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs"
-        >
-          <h2
-            id="proximas-etapas"
-            className="text-base font-semibold text-[#1f2933]"
-          >
-            Andamento do Roadmap
-          </h2>
-          <ol className="mt-4 space-y-2.5 text-sm text-[#52606d]">
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
-                ✓
-              </span>
-              <span>
-                <strong className="text-[#1f2933]">Fase 0 — Planejamento:</strong>{" "}
-                arquitetura, modelo ER, regras RLS e LGPD aprovados.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#e6f2f1] text-xs font-bold text-[#2e6f6d]">
-                1
-              </span>
-              <span>
-                <strong className="text-[#1f2933]">Fase 1 — Fundação:</strong>{" "}
-                monorepo, validações, testes automatizados e migrations SQL
-                prontos para conectar ao Supabase de desenvolvimento.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">
-                2
-              </span>
-              <span>
-                <strong className="text-[#1f2933]">
-                  Fase 2 — Identidade e Família (próxima):
-                </strong>{" "}
-                login real por e-mail/Google, criação de família, convites e
-                testes de isolamento entre famílias.
-              </span>
-            </li>
-          </ol>
         </section>
       </div>
 

@@ -63,6 +63,13 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(sql).not.toMatch(/public\s*=\s*true/i);
   });
 
+  it("garante que convites salvem apenas hash SHA-256 e protejam o último administrador", () => {
+    expect(sql).toContain("encode(digest(v_raw_token, 'sha256'), 'hex')");
+    expect(sql).toContain("lower(v_inv.invited_email) <> v_user_email");
+    expect(sql).toContain("Não é possível revogar o último administrador ativo da família.");
+    expect(sql).toContain("REVOKE ALL ON FUNCTION public.accept_family_invitation");
+  });
+
   it("garante que SUPABASE_SERVICE_ROLE_KEY nunca apareça em código cliente ou variáveis públicas", () => {
     const envExample = readFileSync(join(REPO_ROOT, ".env.example"), "utf8");
     expect(envExample).not.toMatch(/NEXT_PUBLIC_.*SERVICE_ROLE/);

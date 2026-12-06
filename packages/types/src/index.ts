@@ -68,6 +68,78 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<FamilyRole, FamilyPermissions> = {
   },
 };
 
+export const FAMILY_ROLE_LABELS_PT_BR: Record<FamilyRole, string> = {
+  admin: "Pai/Mãe Administrador",
+  caregiver: "Babá / Cuidador(a)",
+  viewer: "Outro Responsável",
+};
+
+export interface ProfileRecord {
+  id: string;
+  full_name: string;
+  preferred_timezone: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FamilyRecord {
+  id: string;
+  name: string;
+  default_timezone: string;
+  created_by: string;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FamilyMemberRecord {
+  id: string;
+  family_id: string;
+  user_id: string;
+  role: FamilyRole;
+  status: MemberStatus;
+  all_babies_access: boolean;
+  permissions: FamilyPermissions;
+  joined_at: string;
+  revoked_at: string | null;
+  profile?: Pick<ProfileRecord, "id" | "full_name">;
+}
+
+export interface FamilyInvitationRecord {
+  id: string;
+  family_id: string;
+  invited_email: string;
+  role: FamilyRole;
+  all_babies_access: boolean;
+  permissions: FamilyPermissions;
+  status: InvitationStatus;
+  expires_at: string;
+  created_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface InvitationPreview {
+  invitation_id: string;
+  family_name: string;
+  role: FamilyRole;
+  invited_email_masked: string;
+  expires_at: string;
+  status: InvitationStatus;
+  is_expired: boolean;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  family_id: string;
+  actor_user_id: string | null;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  changed_fields: string[];
+  created_at: string;
+}
+
 export interface SupabaseConfigStatus {
   configured: boolean;
   missingVars: string[];

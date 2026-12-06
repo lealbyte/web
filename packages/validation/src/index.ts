@@ -10,6 +10,13 @@ export const ALLOWED_PHOTO_MIME_TYPES = [
 
 export const DEFAULT_FAMILY_TIMEZONE = "America/Sao_Paulo";
 
+export const BRAZILIAN_TIMEZONES = [
+  { value: "America/Sao_Paulo", label: "Brasília / São Paulo (UTC-3)" },
+  { value: "America/Manaus", label: "Manaus / Amazonas (UTC-4)" },
+  { value: "America/Rio_Branco", label: "Rio Branco / Acre (UTC-5)" },
+  { value: "America/Noronha", label: "Fernando de Noronha (UTC-2)" },
+] as const;
+
 export const uuidSchema = z.string().uuid("Identificador inválido.");
 
 export const utcTimestampSchema = z
@@ -27,6 +34,93 @@ export const ianaTimezoneSchema = z
       return false;
     }
   }, "Fuso horário IANA inválido.");
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Informe um endereço de e-mail válido.");
+
+export const passwordSchema = z
+  .string()
+  .min(8, "A senha deve ter pelo menos 8 caracteres.")
+  .max(72, "A senha deve ter no máximo 72 caracteres.");
+
+export const fullNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Informe seu nome (mínimo de 2 caracteres).")
+  .max(100, "Nome muito longo (máximo de 100 caracteres).");
+
+export const signInSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, "Informe sua senha."),
+});
+
+export const signUpSchema = z
+  .object({
+    fullName: fullNameSchema,
+    email: emailSchema,
+    password: passwordSchema,
+    confirmPassword: z.string().min(1, "Confirme sua senha."),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "As senhas não conferem.",
+    path: ["confirmPassword"],
+  });
+
+export const forgotPasswordSchema = z.object({
+  email: emailSchema,
+});
+
+export const resetPasswordSchema = z
+  .object({
+    password: passwordSchema,
+    confirmPassword: z.string().min(1, "Confirme a nova senha."),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "As senhas não conferem.",
+    path: ["confirmPassword"],
+  });
+
+export const updateProfileSchema = z.object({
+  fullName: fullNameSchema,
+  preferredTimezone: ianaTimezoneSchema,
+});
+
+export const familyRoleSchema = z.enum(["admin", "caregiver", "viewer"]);
+
+export const familyPermissionsSchema = z.object({
+  canCreateEvents: z.boolean(),
+  canEditOwnEvents: z.boolean(),
+  canEditAnyEvent: z.boolean(),
+  canUploadPhotos: z.boolean(),
+  canViewHealthNotes: z.boolean(),
+  canManageBabies: z.boolean(),
+});
+
+export const createFamilySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "O nome da família deve ter pelo menos 2 caracteres.")
+    .max(80, "O nome da família deve ter no máximo 80 caracteres."),
+  defaultTimezone: ianaTimezoneSchema.default(DEFAULT_FAMILY_TIMEZONE),
+});
+
+export const createInvitationSchema = z.object({
+  familyId: uuidSchema,
+  invitedEmail: emailSchema,
+  role: familyRoleSchema,
+  allBabiesAccess: z.boolean().default(true),
+  permissions: familyPermissionsSchema,
+  expiresInHours: z
+    .number()
+    .int()
+    .min(1, "Validade mínima de 1 hora.")
+    .max(168, "Validade máxima de 7 dias (168 horas).")
+    .default(72),
+});
 
 export const photoUploadSchema = z.object({
   mimeType: z.enum(ALLOWED_PHOTO_MIME_TYPES, {

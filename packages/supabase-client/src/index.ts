@@ -60,3 +60,22 @@ export function createPublicSupabaseClient(
     },
   });
 }
+
+/**
+ * Cria cliente Supabase efêmero (sem persistência de sessão) para testes automatizados multiusuário.
+ */
+export function createEphemeralSupabaseClient(
+  env: PublicSupabaseEnv,
+): SupabaseClient {
+  const parsed = publicSupabaseEnvSchema.parse({
+    url: env.url,
+    anonKey: env.anonKey,
+  });
+
+  return createClient(parsed.url, parsed.anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}

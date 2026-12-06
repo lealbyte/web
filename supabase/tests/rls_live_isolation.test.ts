@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { createEphemeralSupabaseClient } from "../../packages/supabase-client/src/index";
+
+const shouldRun = process.env.RUN_LIVE_RLS_TESTS === "1";
+
+describe.skipIf(!shouldRun)(
+  "Testes reais de isolamento multi-família e RLS no Supabase (Fase 2A)",
+  () => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+
+    function makeClient() {
+      return createEphemeralSupabaseClient({ url, anonKey });
+    }
+
+    it("garante isolamento Família A vs Família B, aceite de convite por e-mail e revogação imediata da babá", async () => {
+      const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const password = `BabyCare!Test#${suffix}`;
+
+      const paiAEmail = `pai.a.${suffix}@example.com`;
+      const babaAEmail = `baba.a.${suffix}@example.com`;
+      const paiBEmail = `pai.b.${suffix}@example.com`;
+
+      const clientPaiA = makeClient();
+      const clientBabaA = makeClient();
+      const clientPaiB = makeClient();
+
+      // 1. Criar 3 contas fictícias de teste
+      const signUpA = await clientPaiA.auth.signUp({
+        email: paiAEmail,
+        password,
+        options: { data: { full_name: "Pai Teste A" } },
+      });
+      expect(signUpA.error).toBeNull();
+      expect(
+        signUpA.data.session,
+        "Para rodar testes RLS ao vivo sem confirmação manual de e-mail, desative temporariamente 'Confirm email' no dev.",
+      ).not.toBeNull();
+
+      const signUpBaba = await clientBabaA.auth.signUp({
+        email: babaAEmail,
+        password,
+        options: { data: { full_name: "Babá Teste A" } },
+      });
+      expect(signUpBaba.error).toBeNull();
+      expect(signUpBaba.data.session).not.toBeNull();
+
+      const signUpB = await clientPaiB.auth.signUp({
+        email: paiBEmail,
+        password,
+        options: { data: { full_name: "Pai Teste B" } },
+      });
+      expect(signUpB.error).toBeNull();
+      expect(signUpB.data.session).not.toBeNull();
+
+      const paiAId = signUpA.data.user!.id;
+      const babaAId = signUpBaba.data.user!.id;
+      const paiBId = signUpB.data.user!.id;
+
+      // 2. Pai A cria Família A e Pai B cria Família B
+      const famA = await clientPaiA
+        .from("families")
+        .insert({ name: `Família Teste A ${suffix}`, created_by: paiAId })
+        .select("id")
+        .single();
+      expect(famA.error).toBeNull();
+      const famAId = famA.data!.id as string;
+
+      const famB = await clientPaiB
+        .from("families")
+        .insert({ name: `Família Teste B ${suffix}`, created_by: paiBId })
+        .select("id")
+        .single();
+      expect(famB.error).toBeNull();
+      const famBId = famB.data!.id as string;
+
+      // 3. TESTE NEGATIVO: Pai B NÃO consegue ler nem alterar Família A
+      const leakFamA = await clientPaiB
+        .from("families")
+        .select("id, name")
+        .eq("id", famAId);
+      expect(leakFamA.error).toBeNull();
+      expect(leakFamA.data).toEqual([]);
+
+      const hijackUpdate = await clientPaiB
+        .from("families")
+        .update({ name: "Invadida" })
+        .eq("id", famAId)
+        .select("id");
+      expect(hijackUpdate.data ?? []).toEqual([]);
+
+      // 4. Pai A gera convite para Babá A
+      const invRes = await clientPaiA.rpc("create_family_invitation", {
+        p_family_id: famAId,
+        p_invited_email: babaAEmail,
+        p_role: "caregiver",
+        p_all_babies_access: true,
+        p_baby_ids: [],
+        p_expires_in_hours: 24,
+      });
+      expect(invRes.error).toBeNull();
+      const rawToken = invRes.data[0].raw_token as string;
+
+      // 5. TESTE NEGATIVO: Pai B tenta aceitar convite destinado à Babá A -> BLOQUEADO
+      const wrongUserAccept = await clientPaiB.rpc("accept_family_invitation", {
+        p_raw_token: rawToken,
+      });
+      expect(wrongUserAccept.error).not.toBeNull();
+
+      // 6. Babá A aceita com conta própria
+      const babaAccept = await clientBabaA.rpc("accept_family_invitation", {
+        p_raw_token: rawToken,
+      });
+      expect(babaAccept.error).toBeNull();
+
+      // Babá A lê Família A, mas NÃO lê Família B e NÃO lê audit_logs da Família A
+      const babaReadA = await clientBabaA
+        .from("families")
+        .select("id")
+        .eq("id", famAId);
+      expect(babaReadA.data?.length).toBe(1);
+
+      const babaReadB = await clientBabaA
+        .from("families")
+        .select("id")
+        .eq("id", famBId);
+      expect(babaReadB.data).toEqual([]);
+
+      const babaReadAudit = await clientBabaA
+        .from("audit_logs")
+        .select("id")
+        .eq("family_id", famAId);
+      expect(babaReadAudit.data).toEqual([]);
+
+      // 7. Pai A revoga acesso da Babá A -> bloqueio imediato
+      const babaMemberRow = await clientPaiA
+        .from("family_members")
+        .select("id")
+        .eq("family_id", famAId)
+        .eq("user_id", babaAId)
+        .single();
+      expect(babaMemberRow.error).toBeNull();
+
+      const revokeRes = await clientPaiA.rpc("revoke_family_member", {
+        p_family_member_id: babaMemberRow.data!.id,
+      });
+      expect(revokeRes.error).toBeNull();
+
+      const babaAfterRevoke = await clientBabaA
+        .from("families")
+        .select("id")
+        .eq("id", famAId);
+      expect(babaAfterRevoke.data).toEqual([]);
+
+      // Auditoria do Pai A preserva histórico
+      const auditCheck = await clientPaiA
+        .from("audit_logs")
+        .select("action")
+        .eq("family_id", famAId);
+      expect(auditCheck.error).toBeNull();
+      expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(3);
+    });
+  },
+);

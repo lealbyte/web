@@ -45,7 +45,15 @@ Pré-requisitos: **Node.js 22+** e **pnpm 12+**.
    ```bash
    pnpm dev
    ```
-   A aplicação estará acessível em `http://localhost:3000` e o endpoint de saúde em `http://localhost:3000/api/health`.
+   - Página inicial: `http://localhost:3000`
+   - Login / Cadastro / Recuperação: `/entrar`, `/cadastro`, `/recuperar-senha`
+   - Painel privado (famílias, participantes, convites, permissões e auditoria): `/app`
+   - Aceite de convite: `/convite/<token>`
+   - Saúde da aplicação: `/api/health`
+6. *(Opcional em ambiente dev com `Confirm email` desativado temporariamente)* Executar testes reais de isolamento multi-família e RLS:
+   ```bash
+   RUN_LIVE_RLS_TESTS=1 pnpm test
+   ```
 
 ## Documentação
 
