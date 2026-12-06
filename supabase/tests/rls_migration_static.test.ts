@@ -1,0 +1,85 @@
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const REPO_ROOT = resolve(__dirname, "../..");
+const MIGRATIONS_DIR = join(REPO_ROOT, "supabase/migrations");
+
+function readAllMigrations(): string {
+  const files = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  return files
+    .map((file) => readFileSync(join(MIGRATIONS_DIR, file), "utf8"))
+    .join("\n");
+}
+
+function walkSourceFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    if (entry === "node_modules" || entry === ".next" || entry === "dist") {
+      continue;
+    }
+    const full = join(dir, entry);
+    const stat = statSync(full);
+    if (stat.isDirectory()) {
+      results.push(...walkSourceFiles(full));
+    } else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(entry)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
+  const sql = readAllMigrations();
+
+  it("habilita e força RLS em 100% das tabelas criadas em public", () => {
+    const tableMatches = [...sql.matchAll(/CREATE TABLE public\.([a-z_]+)/g)];
+    const tables = tableMatches.map((m) => m[1]).filter(Boolean) as string[];
+
+    expect(tables.length).toBeGreaterThanOrEqual(17);
+
+    for (const table of tables) {
+      expect(sql).toContain(
+        `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`,
+      );
+      expect(sql).toContain(
+        `ALTER TABLE public.${table} FORCE ROW LEVEL SECURITY;`,
+      );
+    }
+  });
+
+  it("garante integridade de sono único em andamento e chave composta família+bebê", () => {
+    expect(sql).toContain("uq_one_active_sleep_per_baby");
+    expect(sql).toContain("FOREIGN KEY (baby_id, family_id)");
+    expect(sql).toContain("ended_at IS NULL OR ended_at >= started_at");
+  });
+
+  it("garante que o bucket de fotos de crianças seja estritamente privado (public = false) e limitado a 5 MB", () => {
+    expect(sql).toContain("'baby-private-media'");
+    expect(sql).toContain("false,");
+    expect(sql).toContain("5242880");
+    expect(sql).not.toMatch(/public\s*=\s*true/i);
+  });
+
+  it("garante que SUPABASE_SERVICE_ROLE_KEY nunca apareça em código cliente ou variáveis públicas", () => {
+    const envExample = readFileSync(join(REPO_ROOT, ".env.example"), "utf8");
+    expect(envExample).not.toMatch(/NEXT_PUBLIC_.*SERVICE_ROLE/);
+    expect(envExample).not.toMatch(/EXPO_PUBLIC_.*SERVICE_ROLE/);
+
+    const clientDirs = [
+      join(REPO_ROOT, "apps/web/src"),
+      join(REPO_ROOT, "packages/supabase-client/src"),
+    ];
+
+    for (const dir of clientDirs) {
+      for (const file of walkSourceFiles(dir)) {
+        const content = readFileSync(file, "utf8");
+        expect(content, `Segredo detectado em ${file}`).not.toContain(
+          "SUPABASE_SERVICE_ROLE_KEY",
+        );
+      }
+    }
+  });
+});

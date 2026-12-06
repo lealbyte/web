@@ -1,0 +1,26 @@
+import type { Metadata, Viewport } from "next";
+import type { ReactNode } from "react";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "BabyCare — Rotina Compartilhada de Bebês",
+  description:
+    "Plataforma privada para registrar e compartilhar a rotina de bebês entre pais, babás e responsáveis autorizados.",
+  manifest: "/manifest.webmanifest",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#2E6F6D",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
+  return (
+    <html lang="pt-BR">
+      <body className="min-h-screen antialiased">{children}</body>
+    </html>
+  );
+}
