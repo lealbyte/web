@@ -14,12 +14,11 @@ describe.skipIf(!shouldRun)(
     }
 
     it("garante isolamento Família A vs Família B, aceite de convite por e-mail e revogação imediata da babá", async () => {
-      const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
       const password = `BabyCare!Test#${suffix}`;
-
-      const paiAEmail = `pai.a.${suffix}@example.com`;
-      const babaAEmail = `baba.a.${suffix}@example.com`;
-      const paiBEmail = `pai.b.${suffix}@example.com`;
+      const paiAEmail = `bc_paia_${suffix}@mailinator.com`;
+      const babaAEmail = `bc_babaa_${suffix}@mailinator.com`;
+      const paiBEmail = `bc_paib_${suffix}@mailinator.com`;
 
       const clientPaiA = makeClient();
       const clientBabaA = makeClient();
