@@ -17,14 +17,15 @@ SET
 
 -- Convenção obrigatória de caminho:
 -- families/<family_id>/babies/<baby_id>/...
+-- Usa try_parse_uuid para evitar erro de conversão caso existam arquivos em outros buckets.
 CREATE POLICY storage_baby_media_select ON storage.objects
   FOR SELECT USING (
     bucket_id = 'baby-private-media'
     AND (storage.foldername(name))[1] = 'families'
     AND (storage.foldername(name))[3] = 'babies'
     AND public.can_access_baby(
-      ((storage.foldername(name))[2])::uuid,
-      ((storage.foldername(name))[4])::uuid
+      public.try_parse_uuid((storage.foldername(name))[2]),
+      public.try_parse_uuid((storage.foldername(name))[4])
     )
   );
 
@@ -34,11 +35,11 @@ CREATE POLICY storage_baby_media_insert ON storage.objects
     AND (storage.foldername(name))[1] = 'families'
     AND (storage.foldername(name))[3] = 'babies'
     AND public.can_access_baby(
-      ((storage.foldername(name))[2])::uuid,
-      ((storage.foldername(name))[4])::uuid
+      public.try_parse_uuid((storage.foldername(name))[2]),
+      public.try_parse_uuid((storage.foldername(name))[4])
     )
     AND public.has_family_permission(
-      ((storage.foldername(name))[2])::uuid,
+      public.try_parse_uuid((storage.foldername(name))[2]),
       'canUploadPhotos'
     )
   );
@@ -47,5 +48,7 @@ CREATE POLICY storage_baby_media_delete_admin ON storage.objects
   FOR DELETE USING (
     bucket_id = 'baby-private-media'
     AND (storage.foldername(name))[1] = 'families'
-    AND public.is_family_admin(((storage.foldername(name))[2])::uuid)
+    AND public.is_family_admin(
+      public.try_parse_uuid((storage.foldername(name))[2])
+    )
   );

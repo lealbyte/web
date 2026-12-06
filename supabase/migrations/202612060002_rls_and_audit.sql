@@ -140,6 +140,76 @@ ALTER TABLE public.notifications FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs FORCE ROW LEVEL SECURITY;
 
+CREATE OR REPLACE FUNCTION public.try_parse_uuid(p_text text)
+RETURNS uuid
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    THEN p_text::uuid
+    ELSE NULL
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.shares_active_family_with(p_other_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.family_members fm_me
+    JOIN public.family_members fm_other
+      ON fm_me.family_id = fm_other.family_id
+    WHERE fm_me.user_id = auth.uid()
+      AND fm_me.status = 'active'
+      AND fm_other.user_id = p_other_user_id
+  );
+$$;
+
+-- Garante que o criador da família vire automaticamente administrador em family_members
+CREATE OR REPLACE FUNCTION public.handle_new_family_creator()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.family_members (
+    family_id,
+    user_id,
+    role,
+    status,
+    all_babies_access,
+    permissions
+  ) VALUES (
+    NEW.id,
+    NEW.created_by,
+    'admin',
+    'active',
+    true,
+    '{
+      "canCreateEvents": true,
+      "canEditOwnEvents": true,
+      "canEditAnyEvent": true,
+      "canUploadPhotos": true,
+      "canViewHealthNotes": true,
+      "canManageBabies": true
+    }'::jsonb
+  )
+  ON CONFLICT (family_id, user_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_families_add_creator_admin ON public.families;
+CREATE TRIGGER trg_families_add_creator_admin
+  AFTER INSERT ON public.families
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_family_creator();
+
 -- ============================================================================
 -- 3. Políticas RLS por tabela
 -- ============================================================================
@@ -148,24 +218,19 @@ ALTER TABLE public.audit_logs FORCE ROW LEVEL SECURITY;
 CREATE POLICY profiles_select_self_or_coworker ON public.profiles
   FOR SELECT USING (
     id = auth.uid()
-    OR EXISTS (
-      SELECT 1
-      FROM public.family_members fm_me
-      JOIN public.family_members fm_other
-        ON fm_me.family_id = fm_other.family_id
-      WHERE fm_me.user_id = auth.uid()
-        AND fm_me.status = 'active'
-        AND fm_other.user_id = profiles.id
-    )
+    OR public.shares_active_family_with(id)
   );
 
 CREATE POLICY profiles_update_self ON public.profiles
   FOR UPDATE USING (id = auth.uid())
   WITH CHECK (id = auth.uid());
 
--- FAMILIES
+-- FAMILIES (created_by permite retorno seguro de INSERT ... RETURNING antes do membro existir)
 CREATE POLICY families_select_member ON public.families
-  FOR SELECT USING (public.is_active_family_member(id));
+  FOR SELECT USING (
+    public.is_active_family_member(id)
+    OR created_by = auth.uid()
+  );
 
 CREATE POLICY families_insert_authenticated ON public.families
   FOR INSERT WITH CHECK (auth.uid() IS NOT NULL AND created_by = auth.uid());
@@ -423,14 +488,17 @@ DECLARE
   v_action text;
   v_changed text[] := '{}'::text[];
 BEGIN
+  v_entity_id := (to_jsonb(NEW) ->> 'id')::uuid;
+  IF TG_TABLE_NAME = 'families' THEN
+    v_family_id := v_entity_id;
+  ELSE
+    v_family_id := (to_jsonb(NEW) ->> 'family_id')::uuid;
+  END IF;
+
   IF TG_OP = 'INSERT' THEN
     v_action := 'create';
-    v_entity_id := NEW.id;
-    v_family_id := CASE WHEN TG_TABLE_NAME = 'families' THEN NEW.id ELSE NEW.family_id END;
   ELSIF TG_OP = 'UPDATE' THEN
     v_action := 'update';
-    v_entity_id := NEW.id;
-    v_family_id := CASE WHEN TG_TABLE_NAME = 'families' THEN NEW.id ELSE NEW.family_id END;
     SELECT ARRAY(
       SELECT key
       FROM jsonb_each(to_jsonb(NEW)) n
