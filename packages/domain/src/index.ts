@@ -88,6 +88,88 @@ export function formatDateTimeBR(
 }
 
 /**
+ * Formata apenas o horário (24h, HH:mm) de um instante UTC no fuso da família.
+ */
+export function formatTimeBR(
+  utcIso: string,
+  timeZone: string = DEFAULT_TIMEZONE,
+): string {
+  const date = new Date(utcIso);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("Instante UTC inválido.");
+  }
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+/**
+ * Formata data civil ISO (AAAA-MM-DD) no padrão brasileiro (dd/mm/aaaa).
+ */
+export function formatIsoDateBR(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) {
+    throw new Error("Data civil inválida.");
+  }
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+/**
+ * Calcula descrição simples de idade em pt-BR a partir da data de nascimento (AAAA-MM-DD).
+ */
+export function formatBabyAgePtBr(
+  birthDateIso: string,
+  referenceDate: Date = new Date(),
+): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDateIso);
+  if (!match) {
+    throw new Error("Data de nascimento inválida.");
+  }
+  const birthYear = Number(match[1]);
+  const birthMonth = Number(match[2]) - 1;
+  const birthDay = Number(match[3]);
+
+  const birthUtc = Date.UTC(birthYear, birthMonth, birthDay);
+  const refUtc = Date.UTC(
+    referenceDate.getUTCFullYear(),
+    referenceDate.getUTCMonth(),
+    referenceDate.getUTCDate(),
+  );
+
+  if (refUtc < birthUtc) {
+    return "Recém-nascido";
+  }
+
+  const diffDays = Math.floor((refUtc - birthUtc) / 86_400_000);
+  if (diffDays < 30) {
+    return diffDays === 1 ? "1 dia" : `${diffDays} dias`;
+  }
+
+  let totalMonths =
+    (referenceDate.getUTCFullYear() - birthYear) * 12 +
+    (referenceDate.getUTCMonth() - birthMonth);
+  if (referenceDate.getUTCDate() < birthDay) {
+    totalMonths -= 1;
+  }
+
+  if (totalMonths < 12) {
+    return totalMonths === 1 ? "1 mês" : `${totalMonths} meses`;
+  }
+
+  const years = Math.floor(totalMonths / 12);
+  const remMonths = totalMonths % 12;
+  const yearLabel = years === 1 ? "1 ano" : `${years} anos`;
+  if (remMonths === 0) {
+    return yearLabel;
+  }
+  const monthLabel = remMonths === 1 ? "1 mês" : `${remMonths} meses`;
+  return `${yearLabel} e ${monthLabel}`;
+}
+
+/**
  * Gera o caminho privado padronizado no Storage (nunca público) para fotos de eventos.
  */
 export function buildPrivateEventPhotoPath(params: {

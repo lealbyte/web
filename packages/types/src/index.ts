@@ -74,6 +74,11 @@ export const FAMILY_ROLE_LABELS_PT_BR: Record<FamilyRole, string> = {
   viewer: "Outro Responsável",
 };
 
+export const SLEEP_TYPE_LABELS_PT_BR: Record<SleepType, string> = {
+  nap: "Soneca",
+  night: "Sono noturno",
+};
+
 export interface ProfileRecord {
   id: string;
   full_name: string;
@@ -90,6 +95,40 @@ export interface FamilyRecord {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface BabyRecord {
+  id: string;
+  family_id: string;
+  name: string;
+  nickname: string | null;
+  birth_date: string | null;
+  avatar_storage_path: string | null;
+  notes: string | null;
+  archived_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemberBabyAccessRecord {
+  family_member_id: string;
+  baby_id: string;
+}
+
+export interface SleepEventRecord {
+  id: string;
+  family_id: string;
+  baby_id: string;
+  occurred_at: string;
+  ended_at: string | null;
+  created_at: string;
+  created_by: string;
+  author_name: string;
+  notes: string | null;
+  sleep_type: SleepType;
+  location: string | null;
+  duration_seconds: number | null;
 }
 
 export interface FamilyMemberRecord {

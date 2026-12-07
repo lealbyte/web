@@ -70,6 +70,8 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(sql).toContain("REVOKE ALL ON FUNCTION public.accept_family_invitation");
     expect(sql).toContain("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;");
     expect(sql).toContain("REVOKE INSERT, UPDATE, DELETE ON public.audit_logs FROM authenticated;");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_sleep_event");
+    expect(sql).toContain("SECURITY INVOKER");
   });
 
   it("garante que SUPABASE_SERVICE_ROLE_KEY nunca apareça em código cliente ou variáveis públicas", () => {

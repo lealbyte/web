@@ -138,6 +138,77 @@ export const photoUploadSchema = z.object({
     ),
 });
 
+export const sleepTypeSchema = z.enum(["nap", "night"]);
+
+export const birthDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data de nascimento válida (AAAA-MM-DD).")
+  .refine((value) => {
+    const parsed = Date.parse(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed) && parsed <= Date.now() + 86_400_000;
+  }, "A data de nascimento não pode estar no futuro.");
+
+export const createBabySchema = z.object({
+  familyId: uuidSchema,
+  name: z
+    .string()
+    .trim()
+    .min(1, "Informe o nome do bebê.")
+    .max(80, "Nome muito longo (máximo de 80 caracteres)."),
+  nickname: z
+    .string()
+    .trim()
+    .max(40, "Apelido muito longo (máximo de 40 caracteres).")
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  birthDate: z
+    .union([birthDateSchema, z.literal("")])
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Observações limitadas a 500 caracteres.")
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});
+
+export const recordSleepSchema = z
+  .object({
+    familyId: uuidSchema,
+    babyId: uuidSchema,
+    startedAt: utcTimestampSchema,
+    endedAt: utcTimestampSchema.nullable().optional(),
+    sleepType: sleepTypeSchema.default("nap"),
+    location: z
+      .string()
+      .trim()
+      .max(80, "Local limitado a 80 caracteres.")
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    notes: z
+      .string()
+      .trim()
+      .max(500, "Observações limitadas a 500 caracteres.")
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    idempotencyKey: uuidSchema,
+  })
+  .refine(
+    (data) => {
+      if (!data.endedAt) {
+        return true;
+      }
+      return (
+        new Date(data.endedAt).getTime() >= new Date(data.startedAt).getTime()
+      );
+    },
+    {
+      message: "O horário de término do sono não pode ser anterior ao início.",
+      path: ["endedAt"],
+    },
+  );
+
 export const sleepWindowSchema = z
   .object({
     startedAt: utcTimestampSchema,

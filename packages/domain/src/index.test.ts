@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildPrivateEventPhotoPath,
   calculateCompletedSleepSeconds,
+  formatBabyAgePtBr,
   formatDateTimeBR,
   formatDurationPtBr,
+  formatIsoDateBR,
+  formatTimeBR,
   sumCompletedSleepSeconds,
 } from "./index";
 
@@ -41,6 +44,17 @@ describe("@babycare/domain", () => {
     );
     expect(formatted).toContain("06/12/2026");
     expect(formatted).toContain("20:30");
+    expect(formatTimeBR("2026-12-06T23:30:00Z", "America/Sao_Paulo")).toBe(
+      "20:30",
+    );
+    expect(formatIsoDateBR("2026-08-15")).toBe("15/08/2026");
+  });
+
+  it("calcula idade amigável do bebê em dias, meses e anos", () => {
+    const ref = new Date("2026-12-06T12:00:00Z");
+    expect(formatBabyAgePtBr("2026-11-26", ref)).toBe("10 dias");
+    expect(formatBabyAgePtBr("2026-08-01", ref)).toBe("4 meses");
+    expect(formatBabyAgePtBr("2025-10-01", ref)).toBe("1 ano e 2 meses");
   });
 
   it("gera caminho de foto isolado por família e bebê", () => {

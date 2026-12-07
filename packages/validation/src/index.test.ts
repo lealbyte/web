@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_PHOTO_SIZE_BYTES,
+  createBabySchema,
   createFamilySchema,
   createInvitationSchema,
   ianaTimezoneSchema,
   photoUploadSchema,
+  recordSleepSchema,
   signUpSchema,
   sleepWindowSchema,
 } from "./index";
@@ -123,5 +125,37 @@ describe("@babycare/validation", () => {
         endedAt: "2026-12-06T23:00:00Z",
       }).success,
     ).toBe(false);
+  });
+
+  it("valida cadastro de bebê e registro completo de sono com idempotencyKey", () => {
+    expect(
+      createBabySchema.safeParse({
+        familyId: "11111111-1111-4111-8111-111111111111",
+        name: "Bebê Teste Sol",
+        nickname: "Solzinho",
+        birthDate: "2026-06-15",
+        notes: "Observação opcional",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createBabySchema.safeParse({
+        familyId: "11111111-1111-4111-8111-111111111111",
+        name: "Bebê Futuro",
+        birthDate: "2099-01-01",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      recordSleepSchema.safeParse({
+        familyId: "11111111-1111-4111-8111-111111111111",
+        babyId: "22222222-2222-4222-8222-222222222222",
+        startedAt: "2026-12-06T23:30:00Z",
+        endedAt: "2026-12-07T02:00:00Z",
+        sleepType: "night",
+        location: "Berço",
+        idempotencyKey: "33333333-3333-4333-8333-333333333333",
+      }).success,
+    ).toBe(true);
   });
 });

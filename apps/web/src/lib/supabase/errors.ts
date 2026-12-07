@@ -19,6 +19,12 @@ export function translateAuthError(message: string): string {
   if (normalized.includes("rate limit") || normalized.includes("too many requests")) {
     return "Muitas tentativas em pouco tempo. Aguarde alguns instantes e tente novamente.";
   }
+  if (normalized.includes("uq_one_active_sleep_per_baby") || normalized.includes("23505")) {
+    return "Este bebê já possui um sono em andamento. Encerre o sono atual antes de iniciar outro.";
+  }
+  if (normalized.includes("chk_sleep_non_negative")) {
+    return "O horário de término do sono não pode ser anterior ao horário de início.";
+  }
   if (normalized.includes("row-level security") || normalized.includes("42501")) {
     return "Você não tem permissão para realizar esta operação nesta família.";
   }

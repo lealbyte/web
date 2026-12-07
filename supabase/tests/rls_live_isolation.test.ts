@@ -131,17 +131,142 @@ describe.skipIf(!shouldRun)(
         .eq("family_id", famAId);
       expect(babaReadAudit.data).toEqual([]);
 
-      // 7. Pai A revoga acesso da Babá A -> bloqueio imediato
-      const babaMemberRow = await clientPaiA
-        .from("family_members")
+      // 6.1 Etapa 3A — Multibebê + restrição por bebê específico + regras de sono no banco
+      const baby1Res = await clientPaiA
+        .from("babies")
+        .insert({
+          family_id: famAId,
+          name: "Bebê Teste Sol",
+          nickname: "Sol",
+          created_by: paiAId,
+        })
         .select("id")
+        .single();
+      expect(baby1Res.error).toBeNull();
+      const baby1Id = baby1Res.data!.id as string;
+
+      const baby2Res = await clientPaiA
+        .from("babies")
+        .insert({
+          family_id: famAId,
+          name: "Bebê Teste Lua",
+          nickname: "Lua",
+          created_by: paiAId,
+        })
+        .select("id")
+        .single();
+      expect(baby2Res.error).toBeNull();
+      const baby2Id = baby2Res.data!.id as string;
+
+      // Restringe Babá A apenas ao Bebê 1 (não pode enxergar Bebê 2!)
+      const babaMemberLookup = await clientPaiA
+        .from("family_members")
+        .select("id, permissions")
         .eq("family_id", famAId)
         .eq("user_id", babaAId)
         .single();
-      expect(babaMemberRow.error).toBeNull();
+      expect(babaMemberLookup.error).toBeNull();
+      const babaMemberId = babaMemberLookup.data!.id as string;
 
+      const restrictRes = await clientPaiA.rpc("update_family_member_access", {
+        p_family_member_id: babaMemberId,
+        p_role: "caregiver",
+        p_permissions: babaMemberLookup.data!.permissions,
+        p_all_babies_access: false,
+      });
+      expect(restrictRes.error).toBeNull();
+
+      const grantBaby1 = await clientPaiA.from("member_baby_access").insert({
+        family_id: famAId,
+        family_member_id: babaMemberId,
+        baby_id: baby1Id,
+        granted_by: paiAId,
+      });
+      expect(grantBaby1.error).toBeNull();
+
+      const babaBabies = await clientBabaA
+        .from("babies")
+        .select("id")
+        .eq("family_id", famAId);
+      expect(babaBabies.data?.map((b) => b.id)).toEqual([baby1Id]);
+
+      // TESTE NEGATIVO: Pai B não vê nenhum bebê da Família A
+      const paiBReadBabiesA = await clientPaiB
+        .from("babies")
+        .select("id")
+        .eq("family_id", famAId);
+      expect(paiBReadBabiesA.data).toEqual([]);
+
+      // Babá A inicia sono para Bebê 1 com idempotency_key
+      const idemKey = crypto.randomUUID();
+      const sleep1 = await clientBabaA.rpc("record_sleep_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_started_at: "2026-12-06T23:15:00Z",
+        p_ended_at: null,
+        p_sleep_type: "night",
+        p_location: "Berço",
+        p_notes: "Dormiu tranquilo",
+        p_idempotency_key: idemKey,
+      });
+      expect(sleep1.error).toBeNull();
+      const sleep1Id = sleep1.data as string;
+
+      // Idempotência: repetir mesma chave devolve mesmo ID sem duplicar
+      const sleep1Retry = await clientBabaA.rpc("record_sleep_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_started_at: "2026-12-06T23:15:00Z",
+        p_ended_at: null,
+        p_sleep_type: "night",
+        p_location: "Berço",
+        p_notes: "Dormiu tranquilo",
+        p_idempotency_key: idemKey,
+      });
+      expect(sleep1Retry.error).toBeNull();
+      expect(sleep1Retry.data).toBe(sleep1Id);
+
+      // TESTE NEGATIVO: bloquear segundo sono em andamento para o mesmo bebê (índice único)
+      const secondOpenSleep = await clientBabaA.rpc("record_sleep_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_started_at: "2026-12-06T23:45:00Z",
+        p_ended_at: null,
+        p_sleep_type: "nap",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(secondOpenSleep.error).not.toBeNull();
+
+      // TESTE NEGATIVO: Babá A NÃO consegue registrar sono no Bebê 2 (não autorizado)
+      const unauthorizedBabySleep = await clientBabaA.rpc("record_sleep_event", {
+        p_family_id: famAId,
+        p_baby_id: baby2Id,
+        p_started_at: "2026-12-06T23:15:00Z",
+        p_ended_at: null,
+        p_sleep_type: "night",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(unauthorizedBabySleep.error).not.toBeNull();
+
+      // Encerrar sono cruzando meia-noite (23:15Z -> 02:45Z = 3h30 = 12600s)
+      const finishRes = await clientBabaA.rpc("finish_sleep_event", {
+        p_event_id: sleep1Id,
+        p_ended_at: "2026-12-07T02:45:00Z",
+        p_notes: "Acordou bem",
+      });
+      expect(finishRes.error).toBeNull();
+
+      const sleepCheck = await clientPaiA
+        .from("sleep_sessions")
+        .select("duration_seconds")
+        .eq("event_id", sleep1Id)
+        .single();
+      expect(sleepCheck.error).toBeNull();
+      expect(sleepCheck.data?.duration_seconds).toBe(12600);
+
+      // 7. Pai A revoga acesso da Babá A -> bloqueio imediato
       const revokeRes = await clientPaiA.rpc("revoke_family_member", {
-        p_family_member_id: babaMemberRow.data!.id,
+        p_family_member_id: babaMemberId,
       });
       expect(revokeRes.error).toBeNull();
 
@@ -151,13 +276,20 @@ describe.skipIf(!shouldRun)(
         .eq("id", famAId);
       expect(babaAfterRevoke.data).toEqual([]);
 
-      // Auditoria do Pai A preserva histórico
+      // Autoria da Babá A e auditoria permanecem preservadas após revogação
+      const eventAuthorPreserved = await clientPaiA
+        .from("baby_events")
+        .select("created_by")
+        .eq("id", sleep1Id)
+        .single();
+      expect(eventAuthorPreserved.data?.created_by).toBe(babaAId);
+
       const auditCheck = await clientPaiA
         .from("audit_logs")
         .select("action")
         .eq("family_id", famAId);
       expect(auditCheck.error).toBeNull();
-      expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(3);
+      expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(5);
     });
   },
 );

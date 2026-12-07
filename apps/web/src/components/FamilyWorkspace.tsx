@@ -6,12 +6,15 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   FAMILY_ROLE_LABELS_PT_BR,
   type AuditLogRecord,
+  type BabyRecord,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
   type FamilyPermissions,
   type FamilyRecord,
   type FamilyRole,
+  type MemberBabyAccessRecord,
   type ProfileRecord,
+  type SleepEventRecord,
 } from "@babycare/types";
 import {
   BRAZILIAN_TIMEZONES,
@@ -21,6 +24,8 @@ import {
   updateProfileSchema,
 } from "@babycare/validation";
 import { formatDateTimeBR } from "@babycare/domain";
+import { BabiesSection } from "@/components/BabiesSection";
+import { SleepSection } from "@/components/SleepSection";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -37,6 +42,10 @@ interface FamilyWorkspaceProps {
   profile: ProfileRecord;
   memberships: UserFamilyMembership[];
   activeFamilyId: string | null;
+  babies: BabyRecord[];
+  activeBabyId: string | null;
+  memberBabyAccess: MemberBabyAccessRecord[];
+  sleepEvents: SleepEventRecord[];
   members: FamilyMemberRecord[];
   invitations: FamilyInvitationRecord[];
   auditLogs: AuditLogRecord[];
@@ -72,6 +81,10 @@ export function FamilyWorkspace({
   profile,
   memberships,
   activeFamilyId,
+  babies,
+  activeBabyId,
+  memberBabyAccess,
+  sleepEvents,
   members,
   invitations,
   auditLogs,
@@ -82,15 +95,23 @@ export function FamilyWorkspace({
     memberships[0] ??
     null;
 
+  const activeBabies = babies.filter((b) => !b.archived_at);
+  const selectedBaby =
+    activeBabies.find((b) => b.id === activeBabyId) ?? activeBabies[0] ?? null;
+
   const isAdmin = activeMembership?.role === "admin";
+  const canManageBabies = Boolean(
+    isAdmin || activeMembership?.permissions.canManageBabies,
+  );
   const displayTimezone =
     activeMembership?.family.default_timezone ??
     profile.preferred_timezone ??
     DEFAULT_FAMILY_TIMEZONE;
 
-  const [activeTab, setActiveTab] = useState<"family" | "audit" | "profile">(
-    "family",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "sleep" | "babies" | "family" | "audit" | "profile"
+  >(selectedBaby ? "sleep" : activeMembership ? "babies" : "family");
+
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -124,9 +145,11 @@ export function FamilyWorkspace({
   );
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Edição e confirmação de revogação
+  // Edição de permissões + acesso por bebê específico
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<FamilyRole>("caregiver");
+  const [editAllBabiesAccess, setEditAllBabiesAccess] = useState(true);
+  const [editSelectedBabyIds, setEditSelectedBabyIds] = useState<string[]>([]);
   const [editPerms, setEditPerms] = useState<FamilyPermissions>({
     ...DEFAULT_ROLE_PERMISSIONS.caregiver,
   });
@@ -139,6 +162,10 @@ export function FamilyWorkspace({
     string | null
   >(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  function handleFeedback(type: "success" | "error", text: string) {
+    setFeedback({ type, text });
+  }
 
   function showSuccess(text: string) {
     setFeedback({ type: "success", text });
@@ -159,6 +186,14 @@ export function FamilyWorkspace({
     setGeneratedInviteUrl(null);
     setFeedback(null);
     router.push(`/app?familia=${encodeURIComponent(familyId)}`);
+  }
+
+  function handleBabySwitch(babyId: string) {
+    if (!activeMembership) return;
+    setFeedback(null);
+    router.push(
+      `/app?familia=${encodeURIComponent(activeMembership.family.id)}&bebe=${encodeURIComponent(babyId)}`,
+    );
   }
 
   async function handleCreateFamily(event: FormEvent<HTMLFormElement>) {
@@ -316,6 +351,12 @@ export function FamilyWorkspace({
   function startEditMember(member: FamilyMemberRecord) {
     setEditingMemberId(member.id);
     setEditRole(member.role);
+    setEditAllBabiesAccess(member.all_babies_access);
+    setEditSelectedBabyIds(
+      memberBabyAccess
+        .filter((row) => row.family_member_id === member.id)
+        .map((row) => row.baby_id),
+    );
     setEditPerms({
       ...DEFAULT_ROLE_PERMISSIONS[member.role],
       ...member.permissions,
@@ -324,15 +365,18 @@ export function FamilyWorkspace({
   }
 
   async function handleSaveMemberAccess(memberId: string) {
+    if (!activeMembership) return;
     setFeedback(null);
     setSavingMember(true);
     try {
       const supabase = createBrowserSupabaseClient();
+      const effectiveAllBabies = editRole === "admin" ? true : editAllBabiesAccess;
+
       const { error } = await supabase.rpc("update_family_member_access", {
         p_family_member_id: memberId,
         p_role: editRole,
         p_permissions: editPerms,
-        p_all_babies_access: true,
+        p_all_babies_access: effectiveAllBabies,
       });
 
       if (error) {
@@ -340,8 +384,30 @@ export function FamilyWorkspace({
         return;
       }
 
+      // Atualiza acesso granular por bebê quando restrito a bebês específicos
+      await supabase
+        .from("member_baby_access")
+        .delete()
+        .eq("family_member_id", memberId);
+
+      if (!effectiveAllBabies && editSelectedBabyIds.length > 0) {
+        const rows = editSelectedBabyIds.map((babyId) => ({
+          family_id: activeMembership.family.id,
+          family_member_id: memberId,
+          baby_id: babyId,
+          granted_by: userId,
+        }));
+        const { error: mbaError } = await supabase
+          .from("member_baby_access")
+          .insert(rows);
+        if (mbaError) {
+          showError(translateAuthError(mbaError.message));
+          return;
+        }
+      }
+
       setEditingMemberId(null);
-      showSuccess("Permissões do participante atualizadas.");
+      showSuccess("Permissões e bebês autorizados atualizados.");
       router.refresh();
     } catch {
       showError("Erro inesperado ao atualizar permissões.");
@@ -403,7 +469,7 @@ export function FamilyWorkspace({
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-4 py-6 sm:px-6 sm:py-8">
       <div className="space-y-6">
-        {/* Barra superior com contexto claro de família e usuário */}
+        {/* Barra superior com contexto SEMPRE claro de Família + Bebê selecionados */}
         <header className="rounded-2xl border border-[#e5e0d8] bg-white p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -427,8 +493,9 @@ export function FamilyWorkspace({
             </button>
           </div>
 
-          <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 flex-1">
+          <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-3.5 sm:grid-cols-2">
+            {/* Família ativa */}
+            <div>
               <label
                 htmlFor="family-switcher"
                 className="block text-xs font-medium text-[#52606d]"
@@ -462,57 +529,117 @@ export function FamilyWorkspace({
               )}
             </div>
 
+            {/* Bebê ativo */}
+            <div>
+              <label
+                htmlFor="baby-switcher"
+                className="block text-xs font-medium text-[#52606d]"
+              >
+                Bebê selecionado
+              </label>
+              {activeBabies.length > 0 ? (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <select
+                    id="baby-switcher"
+                    value={selectedBaby?.id ?? ""}
+                    onChange={(e) => handleBabySwitch(e.target.value)}
+                    className="rounded-lg border border-[#2e6f6d] bg-white px-3 py-1.5 text-sm font-semibold text-[#1f2933] outline-none focus:ring-2 focus:ring-[#2e6f6d]/20"
+                  >
+                    {activeBabies.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.nickname ? `${b.name} (${b.nickname})` : b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-[#52606d]">
+                  {activeMembership
+                    ? "Nenhum bebê cadastrado ainda"
+                    : "Crie uma família primeiro"}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Navegação por abas reais */}
+          <nav
+            aria-label="Seções do painel"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e0d8] pt-4"
+          >
+            <div className="flex flex-wrap gap-2">
+              {activeMembership && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("sleep")}
+                    className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                      activeTab === "sleep"
+                        ? "bg-[#2e6f6d] text-white"
+                        : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
+                    }`}
+                  >
+                    Sono
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("babies")}
+                    className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                      activeTab === "babies"
+                        ? "bg-[#2e6f6d] text-white"
+                        : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
+                    }`}
+                  >
+                    Bebês ({activeBabies.length})
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab("family")}
+                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  activeTab === "family"
+                    ? "bg-[#2e6f6d] text-white"
+                    : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
+                }`}
+              >
+                Família e participantes
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("audit")}
+                  className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === "audit"
+                      ? "bg-[#2e6f6d] text-white"
+                      : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
+                  }`}
+                >
+                  Auditoria ({auditLogs.length})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab("profile")}
+                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  activeTab === "profile"
+                    ? "bg-[#2e6f6d] text-white"
+                    : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
+                }`}
+              >
+                Meu perfil
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 setActiveTab("family");
                 setShowNewFamilyForm((prev) => !prev);
               }}
-              className="cursor-pointer rounded-xl bg-[#2e6f6d] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#245957]"
+              className="cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-3 py-1.5 text-xs font-semibold text-[#2e6f6d] transition hover:bg-[#e6f2f1]"
             >
-              {showNewFamilyForm ? "Fechar formulário" : "+ Nova família"}
-            </button>
-          </div>
-
-          {/* Navegação por abas reais */}
-          <nav
-            aria-label="Seções do painel"
-            className="mt-4 flex flex-wrap gap-2 border-t border-[#e5e0d8] pt-4"
-          >
-            <button
-              type="button"
-              onClick={() => setActiveTab("family")}
-              className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                activeTab === "family"
-                  ? "bg-[#2e6f6d] text-white"
-                  : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-              }`}
-            >
-              Família e participantes
-            </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("audit")}
-                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                  activeTab === "audit"
-                    ? "bg-[#2e6f6d] text-white"
-                    : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-                }`}
-              >
-                Auditoria ({auditLogs.length})
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setActiveTab("profile")}
-              className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                activeTab === "profile"
-                  ? "bg-[#2e6f6d] text-white"
-                  : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-              }`}
-            >
-              Meu perfil
+              {showNewFamilyForm ? "Fechar nova família" : "+ Nova família"}
             </button>
           </nav>
         </header>
@@ -528,6 +655,55 @@ export function FamilyWorkspace({
           >
             {feedback.text}
           </div>
+        )}
+
+        {/* Aba Sono */}
+        {activeTab === "sleep" && activeMembership && (
+          selectedBaby ? (
+            <SleepSection
+              familyId={activeMembership.family.id}
+              baby={selectedBaby}
+              userId={userId}
+              permissions={activeMembership.permissions}
+              isAdmin={isAdmin}
+              timeZone={displayTimezone}
+              sleepEvents={sleepEvents}
+              onFeedback={handleFeedback}
+            />
+          ) : (
+            <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
+              <h2 className="text-base font-bold text-[#1f2933]">
+                Cadastre o primeiro bebê para registrar o sono
+              </h2>
+              <p className="mt-1 text-sm text-[#52606d]">
+                Antes de lançar registros de sono, adicione um bebê na aba{" "}
+                <strong>Bebês</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab("babies")}
+                className="mt-4 cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#245957]"
+              >
+                Ir para Bebês
+              </button>
+            </section>
+          )
+        )}
+
+        {/* Aba Bebês */}
+        {activeTab === "babies" && activeMembership && (
+          <BabiesSection
+            familyId={activeMembership.family.id}
+            userId={userId}
+            canManageBabies={canManageBabies}
+            babies={babies}
+            activeBabyId={selectedBaby?.id ?? null}
+            onSelectBaby={(babyId) => {
+              handleBabySwitch(babyId);
+              setActiveTab("sleep");
+            }}
+            onFeedback={handleFeedback}
+          />
         )}
 
         {/* Formulário Criar Nova Família */}
@@ -616,6 +792,9 @@ export function FamilyWorkspace({
                   const isSelf = member.user_id === userId;
                   const isEditing = editingMemberId === member.id;
                   const isConfirmingRevoke = confirmRevokeMemberId === member.id;
+                  const authorizedBabyIds = memberBabyAccess
+                    .filter((row) => row.family_member_id === member.id)
+                    .map((row) => row.baby_id);
 
                   return (
                     <li
@@ -645,6 +824,11 @@ export function FamilyWorkspace({
                           <p className="mt-1 text-xs text-[#52606d]">
                             Entrou em{" "}
                             {formatDateTimeBR(member.joined_at, displayTimezone)}
+                            {member.role !== "admin"
+                              ? member.all_babies_access
+                                ? " · Acesso: todos os bebês"
+                                : ` · Acesso restrito (${authorizedBabyIds.length} bebê(s))`
+                              : ""}
                             {member.revoked_at
                               ? ` · Revogado em ${formatDateTimeBR(member.revoked_at, displayTimezone)}`
                               : ""}
@@ -681,7 +865,7 @@ export function FamilyWorkspace({
                       </div>
 
                       {isEditing && (
-                        <div className="mt-4 space-y-3 rounded-xl border border-[#d6cfc4] bg-white p-4">
+                        <div className="mt-4 space-y-4 rounded-xl border border-[#d6cfc4] bg-white p-4">
                           <div>
                             <label className="block text-xs font-semibold text-[#1f2933]">
                               Papel
@@ -708,6 +892,53 @@ export function FamilyWorkspace({
                               </option>
                             </select>
                           </div>
+
+                          {/* Controle granular por bebê específico */}
+                          {editRole !== "admin" && activeBabies.length > 0 && (
+                            <fieldset className="space-y-2 rounded-lg border border-[#e5e0d8] bg-[#faf8f5] p-3">
+                              <legend className="px-1 text-xs font-semibold text-[#1f2933]">
+                                Bebês autorizados para este participante
+                              </legend>
+                              <label className="flex items-center gap-2 text-xs font-medium text-[#1f2933]">
+                                <input
+                                  type="checkbox"
+                                  checked={editAllBabiesAccess}
+                                  onChange={(e) =>
+                                    setEditAllBabiesAccess(e.target.checked)
+                                  }
+                                />
+                                Permitir acesso a todos os bebês desta família
+                              </label>
+
+                              {!editAllBabiesAccess && (
+                                <div className="mt-2 space-y-1.5 pl-4">
+                                  {activeBabies.map((b) => (
+                                    <label
+                                      key={b.id}
+                                      className="flex items-center gap-2 text-xs text-[#1f2933]"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={editSelectedBabyIds.includes(
+                                          b.id,
+                                        )}
+                                        onChange={(e) =>
+                                          setEditSelectedBabyIds((prev) =>
+                                            e.target.checked
+                                              ? [...prev, b.id]
+                                              : prev.filter((id) => id !== b.id),
+                                          )
+                                        }
+                                      />
+                                      {b.nickname
+                                        ? `${b.name} (${b.nickname})`
+                                        : b.name}
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
+                            </fieldset>
+                          )}
 
                           <fieldset className="space-y-2">
                             <legend className="text-xs font-semibold text-[#1f2933]">
