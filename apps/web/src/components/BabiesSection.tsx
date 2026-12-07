@@ -2,9 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import type { BabyRecord } from "@babycare/types";
+import {
+  BABY_SEX_LABELS_PT_BR,
+  type BabyRecord,
+  type BabySex,
+} from "@babycare/types";
 import { createBabySchema } from "@babycare/validation";
-import { formatBabyAgePtBr, formatIsoDateBR } from "@babycare/domain";
+import {
+  formatBabyAgePtBr,
+  formatIsoDateBR,
+  getInitials,
+} from "@babycare/domain";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -34,6 +42,9 @@ export function BabiesSection({
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [sex, setSex] = useState<BabySex | "">("");
+  const [allergies, setAllergies] = useState("");
+  const [healthNotes, setHealthNotes] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -49,6 +60,9 @@ export function BabiesSection({
       name,
       nickname,
       birthDate,
+      sex,
+      allergies,
+      healthNotes,
       notes,
     });
     if (!parsed.success) {
@@ -69,6 +83,9 @@ export function BabiesSection({
           name: parsed.data.name,
           nickname: parsed.data.nickname,
           birth_date: parsed.data.birthDate,
+          sex: parsed.data.sex,
+          allergies: parsed.data.allergies,
+          health_notes: parsed.data.healthNotes,
           notes: parsed.data.notes,
           created_by: userId,
         })
@@ -83,6 +100,9 @@ export function BabiesSection({
       setName("");
       setNickname("");
       setBirthDate("");
+      setSex("");
+      setAllergies("");
+      setHealthNotes("");
       setNotes("");
       onFeedback("success", "Bebê cadastrado com sucesso!");
       onSelectBaby(data.id as string);
@@ -124,17 +144,17 @@ export function BabiesSection({
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-        <h2 className="text-base font-bold text-[#1f2933]">
+    <div className="space-y-5">
+      <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+        <h2 className="text-base font-extrabold text-[#1c2731]">
           Bebês ativos ({activeBabies.length})
         </h2>
-        <p className="mt-1 text-xs text-[#52606d]">
+        <p className="mt-1 text-xs text-[#5a6772]">
           Selecione qual bebê está ativo para consultar ou registrar a rotina.
         </p>
 
         {activeBabies.length === 0 ? (
-          <p className="mt-4 rounded-xl border border-dashed border-[#d6cfc4] bg-[#faf8f5] p-4 text-sm text-[#52606d]">
+          <p className="mt-4 rounded-2xl border border-dashed border-[#dcd4c8] bg-[#faf7f2] p-4 text-sm text-[#5a6772]">
             {canManageBabies
               ? "Nenhum bebê cadastrado nesta família ainda. Use o formulário abaixo para adicionar o primeiro bebê."
               : "Nenhum bebê autorizado disponível nesta família no momento."}
@@ -147,40 +167,60 @@ export function BabiesSection({
               return (
                 <li
                   key={baby.id}
-                  className={`rounded-xl border p-4 transition ${
+                  className={`rounded-2xl border p-4 transition ${
                     isSelected
                       ? "border-[#2e6f6d] bg-[#e6f2f1]/45"
-                      : "border-[#e5e0d8] bg-[#faf8f5]"
+                      : "border-[#e9e2d8] bg-[#faf7f2]"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-[#1f2933]">
-                          {baby.name}
-                        </span>
-                        {baby.nickname && (
-                          <span className="text-xs font-medium text-[#52606d]">
-                            ({baby.nickname})
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#e6f2f1] text-sm font-extrabold text-[#2e6f6d]">
+                        {getInitials(baby.name)}
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-[#1c2731]">
+                            {baby.name}
                           </span>
+                          {baby.nickname && (
+                            <span className="text-xs font-medium text-[#5a6772]">
+                              ({baby.nickname})
+                            </span>
+                          )}
+                          {isSelected && (
+                            <span className="rounded-full bg-[#2e6f6d] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                              Ativo
+                            </span>
+                          )}
+                        </div>
+                        {baby.birth_date && (
+                          <p className="mt-1 text-xs text-[#5a6772]">
+                            {formatBabyAgePtBr(baby.birth_date)} · Nasc.{" "}
+                            {formatIsoDateBR(baby.birth_date)}
+                            {baby.sex && baby.sex !== "unspecified"
+                              ? ` · ${BABY_SEX_LABELS_PT_BR[baby.sex]}`
+                              : ""}
+                          </p>
                         )}
-                        {isSelected && (
-                          <span className="rounded-full bg-[#2e6f6d] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                            Selecionado
-                          </span>
+                        {baby.allergies && (
+                          <p className="mt-1 text-xs text-amber-900">
+                            <strong>Alergias / restrições:</strong>{" "}
+                            {baby.allergies}
+                          </p>
+                        )}
+                        {baby.health_notes && (
+                          <p className="mt-0.5 text-xs text-[#5a6772]">
+                            <strong>Saúde (informativo):</strong>{" "}
+                            {baby.health_notes}
+                          </p>
+                        )}
+                        {baby.notes && (
+                          <p className="mt-0.5 text-xs text-[#5a6772]">
+                            {baby.notes}
+                          </p>
                         )}
                       </div>
-                      {baby.birth_date && (
-                        <p className="mt-1 text-xs text-[#52606d]">
-                          Nascimento: {formatIsoDateBR(baby.birth_date)} ·{" "}
-                          {formatBabyAgePtBr(baby.birth_date)}
-                        </p>
-                      )}
-                      {baby.notes && (
-                        <p className="mt-1.5 text-xs text-[#52606d]">
-                          {baby.notes}
-                        </p>
-                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -188,7 +228,7 @@ export function BabiesSection({
                         <button
                           type="button"
                           onClick={() => onSelectBaby(baby.id)}
-                          className="cursor-pointer rounded-lg bg-[#2e6f6d] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#245957]"
+                          className="cursor-pointer rounded-xl bg-[#2e6f6d] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#235957]"
                         >
                           Selecionar
                         </button>
@@ -201,7 +241,7 @@ export function BabiesSection({
                               isConfirmingArchive ? null : baby.id,
                             )
                           }
-                          className="cursor-pointer rounded-lg border border-[#d6cfc4] bg-white px-3 py-1.5 text-xs font-semibold text-[#52606d] hover:bg-slate-50"
+                          className="cursor-pointer rounded-xl border border-[#dcd4c8] bg-white px-3 py-1.5 text-xs font-semibold text-[#5a6772] hover:bg-slate-50"
                         >
                           Arquivar
                         </button>
@@ -210,21 +250,20 @@ export function BabiesSection({
                   </div>
 
                   {isConfirmingArchive && (
-                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+                    <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
                       <p className="font-semibold">
                         Arquivar o perfil de {baby.name}?
                       </p>
                       <p className="mt-1">
-                        O bebê sai da lista ativa, mas todo o histórico de sono
-                        e rotina continua preservado e você pode reativar quando
-                        quiser.
+                        O bebê sai da lista ativa, mas todo o histórico de rotina
+                        continua preservado e você pode reativar quando quiser.
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-2">
                         <button
                           type="button"
                           disabled={busyBabyId === baby.id}
                           onClick={() => handleArchiveBaby(baby.id, true)}
-                          className="cursor-pointer rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
+                          className="cursor-pointer rounded-xl bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
                         >
                           {busyBabyId === baby.id
                             ? "Arquivando..."
@@ -233,7 +272,7 @@ export function BabiesSection({
                         <button
                           type="button"
                           onClick={() => setConfirmArchiveId(null)}
-                          className="cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-950"
+                          className="cursor-pointer rounded-xl border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-950"
                         >
                           Cancelar
                         </button>
@@ -247,11 +286,11 @@ export function BabiesSection({
         )}
 
         {archivedBabies.length > 0 && (
-          <div className="mt-5 border-t border-[#e5e0d8] pt-4">
+          <div className="mt-5 border-t border-[#e9e2d8] pt-4">
             <button
               type="button"
               onClick={() => setShowArchived((prev) => !prev)}
-              className="cursor-pointer text-xs font-semibold text-[#2e6f6d] hover:underline"
+              className="cursor-pointer text-xs font-bold text-[#2e6f6d] hover:underline"
             >
               {showArchived
                 ? "Ocultar bebês arquivados"
@@ -263,20 +302,20 @@ export function BabiesSection({
                 {archivedBabies.map((baby) => (
                   <li
                     key={baby.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5e0d8] bg-slate-50 px-4 py-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e9e2d8] bg-slate-50 px-4 py-3 text-xs"
                   >
                     <div>
-                      <span className="font-semibold text-[#1f2933]">
+                      <span className="font-semibold text-[#1c2731]">
                         {baby.name}
                       </span>{" "}
-                      <span className="text-[#52606d]">(arquivado)</span>
+                      <span className="text-[#5a6772]">(arquivado)</span>
                     </div>
                     {canManageBabies && (
                       <button
                         type="button"
                         disabled={busyBabyId === baby.id}
                         onClick={() => handleArchiveBaby(baby.id, false)}
-                        className="cursor-pointer rounded-lg border border-[#2e6f6d] bg-white px-3 py-1 font-semibold text-[#2e6f6d] hover:bg-[#e6f2f1]"
+                        className="cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-3 py-1 font-semibold text-[#2e6f6d] hover:bg-[#e6f2f1]"
                       >
                         Reativar
                       </button>
@@ -290,12 +329,13 @@ export function BabiesSection({
       </section>
 
       {canManageBabies && (
-        <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-          <h2 className="text-base font-bold text-[#1f2933]">
+        <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+          <h2 className="text-base font-extrabold text-[#1c2731]">
             Cadastrar novo bebê
           </h2>
-          <p className="mt-1 text-xs text-[#52606d]">
-            Você pode cadastrar quantos bebês precisar nesta família.
+          <p className="mt-1 text-xs text-[#5a6772]">
+            Você pode cadastrar quantos bebês precisar nesta família. Campos de
+            saúde e alergias são opcionais e informativos.
           </p>
 
           <form
@@ -305,7 +345,7 @@ export function BabiesSection({
             <div>
               <label
                 htmlFor="babyName"
-                className="block text-sm font-medium text-[#1f2933]"
+                className="block text-xs font-semibold text-[#1c2731]"
               >
                 Nome do bebê *
               </label>
@@ -316,14 +356,14 @@ export function BabiesSection({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ex.: Lucas"
-                className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="babyNickname"
-                className="block text-sm font-medium text-[#1f2933]"
+                className="block text-xs font-semibold text-[#1c2731]"
               >
                 Apelido (opcional)
               </label>
@@ -333,14 +373,14 @@ export function BabiesSection({
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder="Ex.: Luquinha"
-                className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="babyBirthDate"
-                className="block text-sm font-medium text-[#1f2933]"
+                className="block text-xs font-semibold text-[#1c2731]"
               >
                 Data de nascimento (opcional)
               </label>
@@ -349,24 +389,80 @@ export function BabiesSection({
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
               />
             </div>
 
             <div>
               <label
-                htmlFor="babyNotes"
-                className="block text-sm font-medium text-[#1f2933]"
+                htmlFor="babySex"
+                className="block text-xs font-semibold text-[#1c2731]"
               >
-                Observações gerais (opcional)
+                Sexo (opcional)
+              </label>
+              <select
+                id="babySex"
+                value={sex}
+                onChange={(e) => setSex(e.target.value as BabySex | "")}
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+              >
+                <option value="">Não informar</option>
+                {(Object.keys(BABY_SEX_LABELS_PT_BR) as BabySex[]).map((k) => (
+                  <option key={k} value={k}>
+                    {BABY_SEX_LABELS_PT_BR[k]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="babyAllergies"
+                className="block text-xs font-semibold text-[#1c2731]"
+              >
+                Alergias e restrições informadas (opcional)
+              </label>
+              <input
+                id="babyAllergies"
+                type="text"
+                value={allergies}
+                onChange={(e) => setAllergies(e.target.value)}
+                placeholder="Ex.: Restrição alimentar informada pelos pais"
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="babyHealthNotes"
+                className="block text-xs font-semibold text-[#1c2731]"
+              >
+                Informações de saúde relevantes (opcional)
+              </label>
+              <input
+                id="babyHealthNotes"
+                type="text"
+                value={healthNotes}
+                onChange={(e) => setHealthNotes(e.target.value)}
+                placeholder="Somente anotações dos responsáveis"
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label
+                htmlFor="babyNotes"
+                className="block text-xs font-semibold text-[#1c2731]"
+              >
+                Observações gerais de rotina (opcional)
               </label>
               <input
                 id="babyNotes"
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex.: Preferências de rotina"
-                className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
+                placeholder="Ex.: Gosta de música calma antes das sonecas"
+                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
               />
             </div>
 
@@ -374,7 +470,7 @@ export function BabiesSection({
               <button
                 type="submit"
                 disabled={saving}
-                className="cursor-pointer rounded-xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:opacity-60"
+                className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#235957] disabled:opacity-60"
               >
                 {saving ? "Cadastrando..." : "Cadastrar bebê"}
               </button>

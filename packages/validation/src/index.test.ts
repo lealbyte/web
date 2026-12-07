@@ -6,6 +6,11 @@ import {
   createInvitationSchema,
   ianaTimezoneSchema,
   photoUploadSchema,
+  recordDiaperSchema,
+  recordFeedingSchema,
+  recordHealthNoteSchema,
+  recordMedicationSchema,
+  recordSimpleEventSchema,
   recordSleepSchema,
   signUpSchema,
   sleepWindowSchema,
@@ -156,6 +161,70 @@ describe("@babycare/validation", () => {
         location: null,
         notes: null,
         idempotencyKey: "33333333-3333-4333-8333-333333333333",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("valida alimentação, fralda, medicamento, saúde e banho/atividade", () => {
+    const base = {
+      familyId: "11111111-1111-4111-8111-111111111111",
+      babyId: "22222222-2222-4222-8222-222222222222",
+      occurredAt: "2026-12-06T14:00:00Z",
+      idempotencyKey: "33333333-3333-4333-8333-333333333333",
+    };
+
+    expect(
+      recordFeedingSchema.safeParse({
+        ...base,
+        feedingType: "bottle_formula",
+        amount: 180,
+        unit: "ml",
+        acceptance: "good",
+      }).success,
+    ).toBe(true);
+
+    // Quantidade sem unidade deve ser bloqueada
+    expect(
+      recordFeedingSchema.safeParse({
+        ...base,
+        feedingType: "bottle_formula",
+        amount: 180,
+        unit: null,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      recordDiaperSchema.safeParse({
+        ...base,
+        diaperKind: "both",
+        consistency: "normal",
+        rashObserved: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      recordMedicationSchema.safeParse({
+        ...base,
+        medicationName: "Vitamina D",
+        doseValue: 2,
+        doseUnit: "gotas",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      recordHealthNoteSchema.safeParse({
+        ...base,
+        temperatureCelsius: 36.7,
+        mood: "tranquilo",
+        symptoms: ["nariz escorrendo"],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      recordSimpleEventSchema.safeParse({
+        ...base,
+        eventType: "bath",
+        subtype: "banheira",
       }).success,
     ).toBe(true);
   });

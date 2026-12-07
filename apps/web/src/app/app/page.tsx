@@ -3,15 +3,20 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   type AuditLogRecord,
   type BabyRecord,
+  type DiaperDetailView,
+  type EventType,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
   type FamilyPermissions,
   type FamilyRecord,
   type FamilyRole,
+  type FeedingDetailView,
+  type HealthNoteDetailView,
+  type MedicationDetailView,
   type MemberBabyAccessRecord,
   type ProfileRecord,
-  type SleepEventRecord,
-  type SleepType,
+  type SleepDetailView,
+  type TimelineEventRecord,
 } from "@babycare/types";
 import { DEFAULT_FAMILY_TIMEZONE } from "@babycare/validation";
 import {
@@ -24,6 +29,11 @@ export const dynamic = "force-dynamic";
 
 interface AppPageProps {
   searchParams: Promise<{ familia?: string; bebe?: string }>;
+}
+
+function firstOrNull<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
 export default async function AppPage({ searchParams }: AppPageProps) {
@@ -40,13 +50,14 @@ export default async function AppPage({ searchParams }: AppPageProps) {
 
   const { data: profileData } = await supabase
     .from("profiles")
-    .select("id, full_name, preferred_timezone, created_at, updated_at")
+    .select("id, full_name, phone, preferred_timezone, created_at, updated_at")
     .eq("id", user.id)
     .maybeSingle();
 
   const profile: ProfileRecord = (profileData as ProfileRecord | null) ?? {
     id: user.id,
     full_name: String(user.user_metadata?.full_name ?? ""),
+    phone: null,
     preferred_timezone: DEFAULT_FAMILY_TIMEZONE,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -55,7 +66,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   const { data: memberRows } = await supabase
     .from("family_members")
     .select(
-      "family_id, role, permissions, all_babies_access, families(id, name, default_timezone, created_by, archived_at, created_at, updated_at)",
+      "family_id, role, relationship_label, permissions, all_babies_access, families(id, name, default_timezone, created_by, archived_at, created_at, updated_at)",
     )
     .eq("user_id", user.id)
     .eq("status", "active")
@@ -63,7 +74,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
 
   const memberships: UserFamilyMembership[] = (memberRows ?? [])
     .map((row) => {
-      const famRaw = Array.isArray(row.families) ? row.families[0] : row.families;
+      const famRaw = firstOrNull(row.families);
       if (!famRaw) return null;
       const role = row.role as FamilyRole;
       const perms = {
@@ -73,6 +84,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       return {
         family: famRaw as FamilyRecord,
         role,
+        relationshipLabel: (row.relationship_label as string | null) ?? null,
         permissions: perms,
         allBabiesAccess: Boolean(row.all_babies_access),
       };
@@ -87,7 +99,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   let babies: BabyRecord[] = [];
   let selectedBabyId: string | null = null;
   let memberBabyAccess: MemberBabyAccessRecord[] = [];
-  let sleepEvents: SleepEventRecord[] = [];
+  let timelineEvents: TimelineEventRecord[] = [];
   let members: FamilyMemberRecord[] = [];
   let invitations: FamilyInvitationRecord[] = [];
   let auditLogs: AuditLogRecord[] = [];
@@ -99,7 +111,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       supabase
         .from("babies")
         .select(
-          "id, family_id, name, nickname, birth_date, avatar_storage_path, notes, archived_at, created_by, created_at, updated_at",
+          "id, family_id, name, nickname, birth_date, sex, allergies, health_notes, avatar_storage_path, notes, archived_at, created_by, created_at, updated_at",
         )
         .eq("family_id", famId)
         .order("created_at", { ascending: true }),
@@ -110,7 +122,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       supabase
         .from("family_members")
         .select(
-          "id, family_id, user_id, role, status, all_babies_access, permissions, joined_at, revoked_at, profile:profiles!family_members_user_id_fkey(id, full_name)",
+          "id, family_id, user_id, role, relationship_label, status, all_babies_access, permissions, joined_at, revoked_at, profile:profiles!family_members_user_id_fkey(id, full_name)",
         )
         .eq("family_id", famId)
         .order("joined_at", { ascending: true }),
@@ -125,14 +137,18 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       activeBabies.find((b) => b.id === params.bebe) ?? activeBabies[0] ?? null;
     selectedBabyId = matchedBaby?.id ?? null;
 
+    const relationshipByUserId = new Map<string, string | null>();
     members = (famMembersRes.data ?? []).map((row) => {
-      const prof = Array.isArray(row.profile) ? row.profile[0] : row.profile;
+      const prof = firstOrNull(row.profile);
       const role = row.role as FamilyRole;
+      const rel = (row.relationship_label as string | null) ?? null;
+      relationshipByUserId.set(row.user_id as string, rel);
       return {
         id: row.id as string,
         family_id: row.family_id as string,
         user_id: row.user_id as string,
         role,
+        relationship_label: rel,
         status: row.status as FamilyMemberRecord["status"],
         all_babies_access: Boolean(row.all_babies_access),
         permissions: {
@@ -148,34 +164,46 @@ export default async function AppPage({ searchParams }: AppPageProps) {
     });
 
     if (selectedBabyId) {
-      const { data: sleepRows } = await supabase
+      const { data: eventRows } = await supabase
         .from("baby_events")
         .select(
-          "id, family_id, baby_id, occurred_at, ended_at, created_at, created_by, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds)",
+          "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood)",
         )
         .eq("family_id", famId)
         .eq("baby_id", selectedBabyId)
-        .eq("event_type", "sleep")
         .eq("status", "active")
         .order("occurred_at", { ascending: false })
-        .limit(30);
+        .limit(100);
 
-      sleepEvents = (sleepRows ?? []).map((row) => {
-        const author = Array.isArray(row.author) ? row.author[0] : row.author;
-        const sleep = Array.isArray(row.sleep) ? row.sleep[0] : row.sleep;
+      timelineEvents = (eventRows ?? []).map((row) => {
+        const author = firstOrNull(row.author);
+        const sleep = firstOrNull(row.sleep) as SleepDetailView | null;
+        const feeding = firstOrNull(row.feeding) as FeedingDetailView | null;
+        const diaper = firstOrNull(row.diaper) as DiaperDetailView | null;
+        const medication = firstOrNull(
+          row.medication,
+        ) as MedicationDetailView | null;
+        const health = firstOrNull(row.health) as HealthNoteDetailView | null;
+        const createdBy = row.created_by as string;
+
         return {
           id: row.id as string,
           family_id: row.family_id as string,
           baby_id: row.baby_id as string,
+          event_type: row.event_type as EventType,
           occurred_at: row.occurred_at as string,
           ended_at: (sleep?.ended_at ?? row.ended_at ?? null) as string | null,
           created_at: row.created_at as string,
-          created_by: row.created_by as string,
+          created_by: createdBy,
           author_name: String(author?.full_name || "Responsável"),
+          author_relationship: relationshipByUserId.get(createdBy) ?? null,
+          subtype: (row.subtype as string | null) ?? null,
           notes: (row.notes as string | null) ?? null,
-          sleep_type: (sleep?.sleep_type ?? "nap") as SleepType,
-          location: (sleep?.location as string | null) ?? null,
-          duration_seconds: (sleep?.duration_seconds as number | null) ?? null,
+          sleep,
+          feeding,
+          diaper,
+          medication,
+          health,
         };
       });
     }
@@ -215,7 +243,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       babies={babies}
       activeBabyId={selectedBabyId}
       memberBabyAccess={memberBabyAccess}
-      sleepEvents={sleepEvents}
+      timelineEvents={timelineEvents}
       members={members}
       invitations={invitations}
       auditLogs={auditLogs}

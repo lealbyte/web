@@ -21,8 +21,11 @@ export type FeedingType =
   | "breastfeeding"
   | "bottle_formula"
   | "bottle_breast_milk"
+  | "baby_food"
+  | "fruit"
   | "solid"
-  | "water";
+  | "water"
+  | "other";
 
 export type FeedingUnit = "ml" | "g" | "oz" | "portions";
 
@@ -31,6 +34,16 @@ export type FeedingAcceptance = "good" | "partial" | "refused";
 export type BreastSide = "left" | "right" | "both";
 
 export type DiaperKind = "wet" | "dirty" | "both" | "dry_change";
+
+export type BabySex = "female" | "male" | "other" | "unspecified";
+
+export type BabyMood =
+  | "tranquilo"
+  | "alegre"
+  | "sonolento"
+  | "agitado"
+  | "choroso"
+  | "outro";
 
 export interface FamilyPermissions {
   canCreateEvents: boolean;
@@ -74,14 +87,111 @@ export const FAMILY_ROLE_LABELS_PT_BR: Record<FamilyRole, string> = {
   viewer: "Outro Responsável",
 };
 
+export const RELATIONSHIP_OPTIONS_PT_BR = [
+  "Mãe",
+  "Pai",
+  "Babá",
+  "Avó",
+  "Avô",
+  "Outro responsável",
+] as const;
+
+export const EVENT_TYPE_LABELS_PT_BR: Record<EventType, string> = {
+  sleep: "Sono",
+  feeding: "Alimentação",
+  diaper: "Fralda",
+  bath: "Banho",
+  medication: "Medicamento",
+  activity: "Atividade",
+  health_note: "Saúde / Obs.",
+};
+
 export const SLEEP_TYPE_LABELS_PT_BR: Record<SleepType, string> = {
   nap: "Soneca",
   night: "Sono noturno",
 };
 
+export const FEEDING_TYPE_LABELS_PT_BR: Record<FeedingType, string> = {
+  breastfeeding: "Leite materno (peito)",
+  bottle_breast_milk: "Mamadeira (leite materno)",
+  bottle_formula: "Fórmula infantil",
+  baby_food: "Papinha",
+  fruit: "Frutas",
+  solid: "Alimentação sólida",
+  water: "Água",
+  other: "Outros",
+};
+
+export const FEEDING_UNIT_LABELS_PT_BR: Record<FeedingUnit, string> = {
+  ml: "ml",
+  g: "g",
+  oz: "oz",
+  portions: "porções",
+};
+
+export const FEEDING_ACCEPTANCE_LABELS_PT_BR: Record<FeedingAcceptance, string> = {
+  good: "Boa",
+  partial: "Parcial",
+  refused: "Recusou",
+};
+
+export const BREAST_SIDE_LABELS_PT_BR: Record<BreastSide, string> = {
+  left: "Lado esquerdo",
+  right: "Lado direito",
+  both: "Ambos os lados",
+};
+
+export const DIAPER_KIND_LABELS_PT_BR: Record<DiaperKind, string> = {
+  wet: "Apenas xixi",
+  dirty: "Apenas cocô",
+  both: "Xixi e cocô",
+  dry_change: "Troca sem ocorrência",
+};
+
+export const STOOL_CONSISTENCY_OPTIONS_PT_BR = [
+  { value: "normal", label: "Normal" },
+  { value: "liquida", label: "Líquida" },
+  { value: "endurecida", label: "Endurecida" },
+  { value: "outras", label: "Outras" },
+] as const;
+
+export const BATH_SUBTYPE_OPTIONS_PT_BR = [
+  { value: "banheira", label: "Banheira" },
+  { value: "chuveiro", label: "Chuveiro" },
+  { value: "ofuro", label: "Ofurô / relaxante" },
+  { value: "outro", label: "Outro" },
+] as const;
+
+export const ACTIVITY_SUBTYPE_OPTIONS_PT_BR = [
+  { value: "brincadeira", label: "Brincadeiras" },
+  { value: "passeio", label: "Passeio" },
+  { value: "leitura", label: "Leitura" },
+  { value: "educativa", label: "Atividade educativa" },
+  { value: "ar_livre", label: "Tempo ao ar livre" },
+  { value: "visita", label: "Visitas" },
+  { value: "outros", label: "Outros" },
+] as const;
+
+export const BABY_MOOD_LABELS_PT_BR: Record<BabyMood, string> = {
+  tranquilo: "Tranquilo(a)",
+  alegre: "Alegre",
+  sonolento: "Sonolento(a)",
+  agitado: "Agitado(a)",
+  choroso: "Choroso(a)",
+  outro: "Outro",
+};
+
+export const BABY_SEX_LABELS_PT_BR: Record<BabySex, string> = {
+  female: "Feminino",
+  male: "Masculino",
+  other: "Outro",
+  unspecified: "Prefiro não informar",
+};
+
 export interface ProfileRecord {
   id: string;
   full_name: string;
+  phone?: string | null;
   preferred_timezone: string;
   created_at: string;
   updated_at: string;
@@ -103,6 +213,9 @@ export interface BabyRecord {
   name: string;
   nickname: string | null;
   birth_date: string | null;
+  sex?: BabySex | null;
+  allergies?: string | null;
+  health_notes?: string | null;
   avatar_storage_path: string | null;
   notes: string | null;
   archived_at: string | null;
@@ -114,6 +227,67 @@ export interface BabyRecord {
 export interface MemberBabyAccessRecord {
   family_member_id: string;
   baby_id: string;
+}
+
+export interface SleepDetailView {
+  started_at: string;
+  ended_at: string | null;
+  sleep_type: SleepType;
+  location: string | null;
+  duration_seconds: number | null;
+}
+
+export interface FeedingDetailView {
+  feeding_type: FeedingType;
+  amount: number | null;
+  unit: FeedingUnit | null;
+  breast_side: BreastSide | null;
+  left_duration_sec: number | null;
+  right_duration_sec: number | null;
+  acceptance: FeedingAcceptance | null;
+  food_description: string | null;
+}
+
+export interface DiaperDetailView {
+  diaper_kind: DiaperKind;
+  consistency: string | null;
+  color: string | null;
+  rash_observed: boolean;
+}
+
+export interface MedicationDetailView {
+  medication_name: string;
+  dose_value: number | null;
+  dose_unit: string | null;
+  scheduled_at: string | null;
+  administered_at: string | null;
+  guidance_note: string | null;
+}
+
+export interface HealthNoteDetailView {
+  temperature_celsius: number | null;
+  symptoms: string[];
+  mood: BabyMood | null;
+}
+
+export interface TimelineEventRecord {
+  id: string;
+  family_id: string;
+  baby_id: string;
+  event_type: EventType;
+  occurred_at: string;
+  ended_at: string | null;
+  created_at: string;
+  created_by: string;
+  author_name: string;
+  author_relationship: string | null;
+  subtype: string | null;
+  notes: string | null;
+  sleep?: SleepDetailView | null;
+  feeding?: FeedingDetailView | null;
+  diaper?: DiaperDetailView | null;
+  medication?: MedicationDetailView | null;
+  health?: HealthNoteDetailView | null;
 }
 
 export interface SleepEventRecord {
@@ -136,6 +310,7 @@ export interface FamilyMemberRecord {
   family_id: string;
   user_id: string;
   role: FamilyRole;
+  relationship_label?: string | null;
   status: MemberStatus;
   all_babies_access: boolean;
   permissions: FamilyPermissions;

@@ -52,6 +52,15 @@ export const fullNameSchema = z
   .min(2, "Informe seu nome (mínimo de 2 caracteres).")
   .max(100, "Nome muito longo (máximo de 100 caracteres).");
 
+const optionalTrimmedText = (maxLen: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen, `${label} limitado a ${maxLen} caracteres.`)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null));
+
 export const signInSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, "Informe sua senha."),
@@ -85,6 +94,7 @@ export const resetPasswordSchema = z
 
 export const updateProfileSchema = z.object({
   fullName: fullNameSchema,
+  phone: optionalTrimmedText(30, "Telefone"),
   preferredTimezone: ianaTimezoneSchema,
 });
 
@@ -140,6 +150,8 @@ export const photoUploadSchema = z.object({
 
 export const sleepTypeSchema = z.enum(["nap", "night"]);
 
+export const babySexSchema = z.enum(["female", "male", "other", "unspecified"]);
+
 export const birthDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data de nascimento válida (AAAA-MM-DD).")
@@ -155,25 +167,20 @@ export const createBabySchema = z.object({
     .trim()
     .min(1, "Informe o nome do bebê.")
     .max(80, "Nome muito longo (máximo de 80 caracteres)."),
-  nickname: z
-    .string()
-    .trim()
-    .max(40, "Apelido muito longo (máximo de 40 caracteres).")
-    .nullable()
-    .optional()
-    .transform((v) => (v && v.length > 0 ? v : null)),
+  nickname: optionalTrimmedText(40, "Apelido"),
   birthDate: z
     .union([birthDateSchema, z.literal("")])
     .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
-  notes: z
-    .string()
-    .trim()
-    .max(500, "Observações limitadas a 500 caracteres.")
+  sex: z
+    .union([babySexSchema, z.literal("")])
     .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
+  allergies: optionalTrimmedText(300, "Alergias e restrições"),
+  healthNotes: optionalTrimmedText(500, "Informações de saúde"),
+  notes: optionalTrimmedText(500, "Observações"),
 });
 
 export const recordSleepSchema = z
@@ -183,20 +190,8 @@ export const recordSleepSchema = z
     startedAt: utcTimestampSchema,
     endedAt: utcTimestampSchema.nullable().optional(),
     sleepType: sleepTypeSchema.default("nap"),
-    location: z
-      .string()
-      .trim()
-      .max(80, "Local limitado a 80 caracteres.")
-      .nullable()
-      .optional()
-      .transform((v) => (v && v.length > 0 ? v : null)),
-    notes: z
-      .string()
-      .trim()
-      .max(500, "Observações limitadas a 500 caracteres.")
-      .nullable()
-      .optional()
-      .transform((v) => (v && v.length > 0 ? v : null)),
+    location: optionalTrimmedText(80, "Local"),
+    notes: optionalTrimmedText(500, "Observações"),
     idempotencyKey: uuidSchema,
   })
   .refine(
@@ -213,6 +208,114 @@ export const recordSleepSchema = z
       path: ["endedAt"],
     },
   );
+
+export const feedingTypeSchema = z.enum([
+  "breastfeeding",
+  "bottle_formula",
+  "bottle_breast_milk",
+  "baby_food",
+  "fruit",
+  "solid",
+  "water",
+  "other",
+]);
+
+export const feedingUnitSchema = z.enum(["ml", "g", "oz", "portions"]);
+
+export const feedingAcceptanceSchema = z.enum(["good", "partial", "refused"]);
+
+export const breastSideSchema = z.enum(["left", "right", "both"]);
+
+export const recordFeedingSchema = z
+  .object({
+    familyId: uuidSchema,
+    babyId: uuidSchema,
+    occurredAt: utcTimestampSchema,
+    feedingType: feedingTypeSchema,
+    amount: z.number().min(0, "Quantidade não pode ser negativa.").max(5000).nullable().optional(),
+    unit: feedingUnitSchema.nullable().optional(),
+    breastSide: breastSideSchema.nullable().optional(),
+    leftDurationSec: z.number().int().min(0).max(14400).nullable().optional(),
+    rightDurationSec: z.number().int().min(0).max(14400).nullable().optional(),
+    acceptance: feedingAcceptanceSchema.nullable().optional(),
+    foodDescription: optionalTrimmedText(160, "Descrição do alimento"),
+    notes: optionalTrimmedText(500, "Observações"),
+    idempotencyKey: uuidSchema,
+  })
+  .refine(
+    (data) => data.amount === null || data.amount === undefined || Boolean(data.unit),
+    {
+      message: "Selecione a unidade ao informar uma quantidade.",
+      path: ["unit"],
+    },
+  );
+
+export const diaperKindSchema = z.enum(["wet", "dirty", "both", "dry_change"]);
+
+export const recordDiaperSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  occurredAt: utcTimestampSchema,
+  diaperKind: diaperKindSchema,
+  consistency: optionalTrimmedText(40, "Característica das fezes"),
+  color: optionalTrimmedText(40, "Cor"),
+  rashObserved: z.boolean().default(false),
+  notes: optionalTrimmedText(500, "Observações"),
+  idempotencyKey: uuidSchema,
+});
+
+export const recordMedicationSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  occurredAt: utcTimestampSchema,
+  medicationName: z
+    .string()
+    .trim()
+    .min(1, "Informe o nome do medicamento.")
+    .max(120, "Nome do medicamento limitado a 120 caracteres."),
+  doseValue: z.number().positive("A dose deve ser maior que zero.").max(10000).nullable().optional(),
+  doseUnit: optionalTrimmedText(30, "Unidade da dose"),
+  scheduledAt: utcTimestampSchema.nullable().optional(),
+  administeredAt: utcTimestampSchema.nullable().optional(),
+  guidanceNote: optionalTrimmedText(300, "Orientação informada"),
+  notes: optionalTrimmedText(500, "Observações"),
+  idempotencyKey: uuidSchema,
+});
+
+export const babyMoodSchema = z.enum([
+  "tranquilo",
+  "alegre",
+  "sonolento",
+  "agitado",
+  "choroso",
+  "outro",
+]);
+
+export const recordHealthNoteSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  occurredAt: utcTimestampSchema,
+  temperatureCelsius: z
+    .number()
+    .min(30, "Temperatura fora do intervalo esperado (30°C a 45°C).")
+    .max(45, "Temperatura fora do intervalo esperado (30°C a 45°C).")
+    .nullable()
+    .optional(),
+  symptoms: z.array(z.string().trim().min(1).max(60)).max(15).default([]),
+  mood: babyMoodSchema.nullable().optional(),
+  notes: optionalTrimmedText(500, "Observações"),
+  idempotencyKey: uuidSchema,
+});
+
+export const recordSimpleEventSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  eventType: z.enum(["bath", "activity"]),
+  occurredAt: utcTimestampSchema,
+  subtype: optionalTrimmedText(60, "Tipo"),
+  notes: optionalTrimmedText(500, "Observações"),
+  idempotencyKey: uuidSchema,
+});
 
 export const sleepWindowSchema = z
   .object({

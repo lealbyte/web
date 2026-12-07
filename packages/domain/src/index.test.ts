@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  aggregateFeedingByUnit,
   buildPrivateEventPhotoPath,
   calculateCompletedSleepSeconds,
   formatBabyAgePtBr,
@@ -7,6 +8,8 @@ import {
   formatDurationPtBr,
   formatIsoDateBR,
   formatTimeBR,
+  getInitials,
+  getLocalDateKey,
   sumCompletedSleepSeconds,
 } from "./index";
 
@@ -37,7 +40,18 @@ describe("@babycare/domain", () => {
     ).toThrow("negativa");
   });
 
-  it("formata instantes UTC no padrão brasileiro e relógio 24h", () => {
+  it("agrupa alimentação por unidade sem misturar ml, g e porções", () => {
+    const totals = aggregateFeedingByUnit([
+      { amount: 150, unit: "ml" },
+      { amount: 180, unit: "ml" },
+      { amount: 120, unit: "g" },
+      { amount: 1, unit: "portions" },
+      { amount: null, unit: null },
+    ]);
+    expect(totals).toEqual({ ml: 330, g: 120, portions: 1 });
+  });
+
+  it("formata instantes UTC no padrão brasileiro, relógio 24h e chave de data local", () => {
     const formatted = formatDateTimeBR(
       "2026-12-06T23:30:00Z",
       "America/Sao_Paulo",
@@ -48,13 +62,18 @@ describe("@babycare/domain", () => {
       "20:30",
     );
     expect(formatIsoDateBR("2026-08-15")).toBe("15/08/2026");
+    // 01:30 UTC no dia 07 ainda é dia 06 em São Paulo (22:30)
+    expect(getLocalDateKey("2026-12-07T01:30:00Z", "America/Sao_Paulo")).toBe(
+      "2026-12-06",
+    );
   });
 
-  it("calcula idade amigável do bebê em dias, meses e anos", () => {
+  it("calcula idade detalhada do bebê em dias, meses e anos", () => {
     const ref = new Date("2026-12-06T12:00:00Z");
     expect(formatBabyAgePtBr("2026-11-26", ref)).toBe("10 dias");
-    expect(formatBabyAgePtBr("2026-08-01", ref)).toBe("4 meses");
-    expect(formatBabyAgePtBr("2025-10-01", ref)).toBe("1 ano e 2 meses");
+    expect(formatBabyAgePtBr("2026-06-15", ref)).toBe("5 meses e 21 dias");
+    expect(formatBabyAgePtBr("2025-10-01", ref)).toBe("1 ano, 2 meses e 5 dias");
+    expect(getInitials("Bebê Teste Sol")).toBe("BS");
   });
 
   it("gera caminho de foto isolado por família e bebê", () => {

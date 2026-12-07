@@ -264,6 +264,86 @@ describe.skipIf(!shouldRun)(
       expect(sleepCheck.error).toBeNull();
       expect(sleepCheck.data?.duration_seconds).toBe(12600);
 
+      // 6.2 Etapa 3B — Alimentação, Fralda, Banho, Medicamento, Saúde + teste negativo canViewHealthNotes
+      const feedRes = await clientBabaA.rpc("record_feeding_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T12:00:00Z",
+        p_feeding_type: "bottle_formula",
+        p_amount: 180,
+        p_unit: "ml",
+        p_acceptance: "good",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(feedRes.error).toBeNull();
+
+      const diaperRes = await clientBabaA.rpc("record_diaper_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T12:30:00Z",
+        p_diaper_kind: "both",
+        p_consistency: "normal",
+        p_rash_observed: false,
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(diaperRes.error).toBeNull();
+
+      const bathRes = await clientBabaA.rpc("record_simple_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_event_type: "bath",
+        p_occurred_at: "2026-12-06T18:00:00Z",
+        p_subtype: "banheira",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(bathRes.error).toBeNull();
+
+      const medRes = await clientPaiA.rpc("record_medication_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T09:00:00Z",
+        p_medication_name: "Vitamina D",
+        p_dose_value: 2,
+        p_dose_unit: "gotas",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(medRes.error).toBeNull();
+
+      const healthRes = await clientPaiA.rpc("record_health_note_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T10:00:00Z",
+        p_temperature_celsius: 36.6,
+        p_symptoms: ["nenhum"],
+        p_mood: "alegre",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(healthRes.error).toBeNull();
+
+      // TESTE NEGATIVO: retirar canViewHealthNotes da Babá A -> saúde e medicamentos ficam invisíveis por RLS!
+      const noHealthPerms = {
+        ...(babaMemberLookup.data!.permissions as Record<string, boolean>),
+        canViewHealthNotes: false,
+      };
+      const disableHealthPerm = await clientPaiA.rpc(
+        "update_family_member_access",
+        {
+          p_family_member_id: babaMemberId,
+          p_role: "caregiver",
+          p_permissions: noHealthPerms,
+          p_all_babies_access: false,
+        },
+      );
+      expect(disableHealthPerm.error).toBeNull();
+
+      const babaHiddenHealth = await clientBabaA
+        .from("baby_events")
+        .select("id, event_type")
+        .eq("baby_id", baby1Id)
+        .in("event_type", ["health_note", "medication"]);
+      expect(babaHiddenHealth.error).toBeNull();
+      expect(babaHiddenHealth.data).toEqual([]);
+
       // 7. Pai A revoga acesso da Babá A -> bloqueio imediato
       const revokeRes = await clientPaiA.rpc("revoke_family_member", {
         p_family_member_id: babaMemberId,
@@ -289,7 +369,7 @@ describe.skipIf(!shouldRun)(
         .select("action")
         .eq("family_id", famAId);
       expect(auditCheck.error).toBeNull();
-      expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(5);
+      expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(8);
     });
   },
 );

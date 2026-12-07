@@ -71,6 +71,11 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(sql).toContain("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;");
     expect(sql).toContain("REVOKE INSERT, UPDATE, DELETE ON public.audit_logs FROM authenticated;");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_sleep_event");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_feeding_event");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_diaper_event");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_medication_event");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_health_note_event");
+    expect(sql).toContain("event_type NOT IN ('health_note', 'medication')");
     expect(sql).toContain("SECURITY INVOKER");
   });
 

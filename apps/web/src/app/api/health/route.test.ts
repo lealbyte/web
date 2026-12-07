@@ -8,7 +8,7 @@ describe("GET /api/health", () => {
 
     const payload = (await response.json()) as Record<string, unknown>;
     expect(payload.status).toBe("ok");
-    expect(payload.phase).toBe("phase-3a-babies-sleep");
+    expect(payload.phase).toBe("phase-3-babies-events");
     expect(typeof payload.supabaseConfigured).toBe("boolean");
     expect(typeof payload.timestampUtc).toBe("string");
     expect(JSON.stringify(payload)).not.toContain("SERVICE_ROLE");

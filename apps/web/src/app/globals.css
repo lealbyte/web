@@ -1,20 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --surface-canvas: #faf8f5;
+  --surface-canvas: #faf7f2;
   --surface-card: #ffffff;
-  --ink-primary: #1f2933;
-  --ink-secondary: #52606d;
+  --surface-soft: #f5f0e8;
+  --ink-primary: #1c2731;
+  --ink-secondary: #5a6772;
   --brand-teal: #2e6f6d;
+  --brand-teal-hover: #235957;
   --brand-teal-soft: #e6f2f1;
-  --accent-warm: #d97745;
-  --border-subtle: #e5e0d8;
+  --border-subtle: #e9e2d8;
 }
 
 body {
   background-color: var(--surface-canvas);
   color: var(--ink-primary);
   font-family:
+    var(--font-sans-babycare),
     system-ui,
     -apple-system,
     BlinkMacSystemFont,

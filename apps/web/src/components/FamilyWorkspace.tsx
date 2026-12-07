@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   FAMILY_ROLE_LABELS_PT_BR,
+  RELATIONSHIP_OPTIONS_PT_BR,
   type AuditLogRecord,
   type BabyRecord,
   type FamilyInvitationRecord,
@@ -14,7 +15,7 @@ import {
   type FamilyRole,
   type MemberBabyAccessRecord,
   type ProfileRecord,
-  type SleepEventRecord,
+  type TimelineEventRecord,
 } from "@babycare/types";
 import {
   BRAZILIAN_TIMEZONES,
@@ -25,13 +26,14 @@ import {
 } from "@babycare/validation";
 import { formatDateTimeBR } from "@babycare/domain";
 import { BabiesSection } from "@/components/BabiesSection";
-import { SleepSection } from "@/components/SleepSection";
+import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
 export interface UserFamilyMembership {
   family: FamilyRecord;
   role: FamilyRole;
+  relationshipLabel: string | null;
   permissions: FamilyPermissions;
   allBabiesAccess: boolean;
 }
@@ -45,7 +47,7 @@ interface FamilyWorkspaceProps {
   babies: BabyRecord[];
   activeBabyId: string | null;
   memberBabyAccess: MemberBabyAccessRecord[];
-  sleepEvents: SleepEventRecord[];
+  timelineEvents: TimelineEventRecord[];
   members: FamilyMemberRecord[];
   invitations: FamilyInvitationRecord[];
   auditLogs: AuditLogRecord[];
@@ -84,7 +86,7 @@ export function FamilyWorkspace({
   babies,
   activeBabyId,
   memberBabyAccess,
-  sleepEvents,
+  timelineEvents,
   members,
   invitations,
   auditLogs,
@@ -108,9 +110,13 @@ export function FamilyWorkspace({
     profile.preferred_timezone ??
     DEFAULT_FAMILY_TIMEZONE;
 
-  const [activeTab, setActiveTab] = useState<
-    "sleep" | "babies" | "family" | "audit" | "profile"
-  >(selectedBaby ? "sleep" : activeMembership ? "babies" : "family");
+  const [activeNav, setActiveNav] = useState<
+    "home" | "timeline" | "babies" | "family"
+  >(selectedBaby ? "home" : activeMembership ? "babies" : "family");
+
+  const [familySubTab, setFamilySubTab] = useState<
+    "members" | "audit" | "profile"
+  >("members");
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -127,6 +133,7 @@ export function FamilyWorkspace({
 
   // Perfil
   const [fullName, setFullName] = useState(profile.full_name);
+  const [phone, setPhone] = useState(profile.phone ?? "");
   const [preferredTz, setPreferredTz] = useState(
     profile.preferred_timezone || DEFAULT_FAMILY_TIMEZONE,
   );
@@ -145,9 +152,10 @@ export function FamilyWorkspace({
   );
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Edição de permissões + acesso por bebê específico
+  // Edição de permissões + vínculo + acesso por bebê
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<FamilyRole>("caregiver");
+  const [editRelationship, setEditRelationship] = useState("");
   const [editAllBabiesAccess, setEditAllBabiesAccess] = useState(true);
   const [editSelectedBabyIds, setEditSelectedBabyIds] = useState<string[]>([]);
   const [editPerms, setEditPerms] = useState<FamilyPermissions>({
@@ -245,6 +253,7 @@ export function FamilyWorkspace({
 
     const parsed = updateProfileSchema.safeParse({
       fullName,
+      phone,
       preferredTimezone: preferredTz,
     });
     if (!parsed.success) {
@@ -259,6 +268,7 @@ export function FamilyWorkspace({
         .from("profiles")
         .update({
           full_name: parsed.data.fullName,
+          phone: parsed.data.phone,
           preferred_timezone: parsed.data.preferredTimezone,
         })
         .eq("id", userId);
@@ -351,6 +361,7 @@ export function FamilyWorkspace({
   function startEditMember(member: FamilyMemberRecord) {
     setEditingMemberId(member.id);
     setEditRole(member.role);
+    setEditRelationship(member.relationship_label ?? "");
     setEditAllBabiesAccess(member.all_babies_access);
     setEditSelectedBabyIds(
       memberBabyAccess
@@ -384,7 +395,17 @@ export function FamilyWorkspace({
         return;
       }
 
-      // Atualiza acesso granular por bebê quando restrito a bebês específicos
+      // Atualiza rótulo de vínculo (Pai, Mãe, Babá, Avó...)
+      await supabase
+        .from("family_members")
+        .update({
+          relationship_label: editRelationship.trim()
+            ? editRelationship.trim()
+            : null,
+        })
+        .eq("id", memberId);
+
+      // Atualiza acesso granular por bebê
       await supabase
         .from("member_baby_access")
         .delete()
@@ -407,7 +428,7 @@ export function FamilyWorkspace({
       }
 
       setEditingMemberId(null);
-      showSuccess("Permissões e bebês autorizados atualizados.");
+      showSuccess("Permissões, vínculo e bebês autorizados atualizados.");
       router.refresh();
     } catch {
       showError("Erro inesperado ao atualizar permissões.");
@@ -466,49 +487,33 @@ export function FamilyWorkspace({
     }
   }
 
+  const roleBadgeLabel = activeMembership
+    ? activeMembership.relationshipLabel
+      ? `${activeMembership.relationshipLabel} · ${activeMembership.role === "admin" ? "Admin" : FAMILY_ROLE_LABELS_PT_BR[activeMembership.role]}`
+      : FAMILY_ROLE_LABELS_PT_BR[activeMembership.role]
+    : null;
+
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-4 py-6 sm:px-6 sm:py-8">
-      <div className="space-y-6">
-        {/* Barra superior com contexto SEMPRE claro de Família + Bebê selecionados */}
-        <header className="rounded-2xl border border-[#e5e0d8] bg-white p-5 shadow-xs">
+    <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-4 pb-24 pt-4 sm:px-6 sm:pb-10 sm:pt-6">
+      <div className="space-y-5">
+        {/* Barra superior slim estilo app (Família selecionada + Papel + Navegação Desktop + Sair) */}
+        <header className="rounded-3xl border border-[#e9e2d8] bg-white px-4 py-3.5 shadow-2xs sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#2e6f6d]">
-                BabyCare · Painel Privado
-              </p>
-              <p className="mt-0.5 text-sm text-[#52606d]">
-                Conta:{" "}
-                <strong className="text-[#1f2933]">
-                  {profile.full_name || userEmail}
-                </strong>
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="cursor-pointer rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1f2933] transition hover:bg-[#faf8f5]"
-            >
-              Sair
-            </button>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-3.5 sm:grid-cols-2">
-            {/* Família ativa */}
-            <div>
-              <label
-                htmlFor="family-switcher"
-                className="block text-xs font-medium text-[#52606d]"
-              >
-                Família selecionada
-              </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-base font-extrabold tracking-tight text-[#2e6f6d]">
+                BabyCare
+              </span>
+              <span aria-hidden="true" className="text-[#dcd4c8]">
+                |
+              </span>
               {memberships.length > 0 ? (
-                <div className="mt-1 flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     id="family-switcher"
+                    aria-label="Família selecionada"
                     value={activeMembership?.family.id ?? ""}
                     onChange={(e) => handleFamilySwitch(e.target.value)}
-                    className="rounded-lg border border-[#d6cfc4] bg-white px-3 py-1.5 text-sm font-semibold text-[#1f2933] outline-none focus:border-[#2e6f6d]"
+                    className="cursor-pointer rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-2.5 py-1 text-xs font-bold text-[#1c2731] outline-none focus:border-[#2e6f6d]"
                   >
                     {memberships.map((m) => (
                       <option key={m.family.id} value={m.family.id}>
@@ -516,128 +521,70 @@ export function FamilyWorkspace({
                       </option>
                     ))}
                   </select>
-                  {activeMembership && (
-                    <span className="rounded-full bg-[#e6f2f1] px-2.5 py-0.5 text-xs font-semibold text-[#2e6f6d]">
-                      {FAMILY_ROLE_LABELS_PT_BR[activeMembership.role]}
+                  {roleBadgeLabel && (
+                    <span className="rounded-full bg-[#e6f2f1] px-2.5 py-0.5 text-[11px] font-bold text-[#2e6f6d]">
+                      {roleBadgeLabel}
                     </span>
                   )}
                 </div>
               ) : (
-                <p className="mt-1 text-sm font-semibold text-[#1f2933]">
-                  Nenhuma família ativa ainda
-                </p>
+                <span className="text-xs font-medium text-[#5a6772]">
+                  Sem família ativa
+                </span>
               )}
             </div>
 
-            {/* Bebê ativo */}
-            <div>
-              <label
-                htmlFor="baby-switcher"
-                className="block text-xs font-medium text-[#52606d]"
+            <div className="flex items-center gap-2">
+              <span className="hidden text-xs text-[#5a6772] sm:inline">
+                {profile.full_name || userEmail}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="cursor-pointer rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-3 py-1.5 text-xs font-semibold text-[#1c2731] transition hover:bg-[#f1ebe2]"
               >
-                Bebê selecionado
-              </label>
-              {activeBabies.length > 0 ? (
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <select
-                    id="baby-switcher"
-                    value={selectedBaby?.id ?? ""}
-                    onChange={(e) => handleBabySwitch(e.target.value)}
-                    className="rounded-lg border border-[#2e6f6d] bg-white px-3 py-1.5 text-sm font-semibold text-[#1f2933] outline-none focus:ring-2 focus:ring-[#2e6f6d]/20"
-                  >
-                    {activeBabies.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.nickname ? `${b.name} (${b.nickname})` : b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <p className="mt-1 text-sm text-[#52606d]">
-                  {activeMembership
-                    ? "Nenhum bebê cadastrado ainda"
-                    : "Crie uma família primeiro"}
-                </p>
-              )}
+                Sair
+              </button>
             </div>
           </div>
 
-          {/* Navegação por abas reais */}
+          {/* Navegação Desktop (oculta no celular onde vale a barra inferior fixa) */}
           <nav
-            aria-label="Seções do painel"
-            className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e0d8] pt-4"
+            aria-label="Navegação principal"
+            className="mt-3 hidden items-center justify-between gap-2 border-t border-[#e9e2d8] pt-3 sm:flex"
           >
-            <div className="flex flex-wrap gap-2">
-              {activeMembership && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("sleep")}
-                    className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                      activeTab === "sleep"
-                        ? "bg-[#2e6f6d] text-white"
-                        : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-                    }`}
-                  >
-                    Sono
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("babies")}
-                    className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                      activeTab === "babies"
-                        ? "bg-[#2e6f6d] text-white"
-                        : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-                    }`}
-                  >
-                    Bebês ({activeBabies.length})
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setActiveTab("family")}
-                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                  activeTab === "family"
-                    ? "bg-[#2e6f6d] text-white"
-                    : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-                }`}
-              >
-                Família e participantes
-              </button>
-              {isAdmin && (
+            <div className="flex gap-2">
+              {(
+                [
+                  { id: "home", label: "Início" },
+                  { id: "timeline", label: "Diário" },
+                  { id: "babies", label: `Bebês (${activeBabies.length})` },
+                  { id: "family", label: "Família e perfil" },
+                ] as const
+              ).map((item) => (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => setActiveTab("audit")}
-                  className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                    activeTab === "audit"
+                  onClick={() => setActiveNav(item.id)}
+                  className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                    activeNav === item.id
                       ? "bg-[#2e6f6d] text-white"
-                      : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
+                      : "bg-[#faf7f2] text-[#5a6772] hover:text-[#1c2731]"
                   }`}
                 >
-                  Auditoria ({auditLogs.length})
+                  {item.label}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setActiveTab("profile")}
-                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                  activeTab === "profile"
-                    ? "bg-[#2e6f6d] text-white"
-                    : "bg-[#faf8f5] text-[#52606d] hover:text-[#1f2933]"
-                }`}
-              >
-                Meu perfil
-              </button>
+              ))}
             </div>
 
             <button
               type="button"
               onClick={() => {
-                setActiveTab("family");
+                setActiveNav("family");
+                setFamilySubTab("members");
                 setShowNewFamilyForm((prev) => !prev);
               }}
-              className="cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-3 py-1.5 text-xs font-semibold text-[#2e6f6d] transition hover:bg-[#e6f2f1]"
+              className="cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-3 py-1.5 text-xs font-bold text-[#2e6f6d] transition hover:bg-[#e6f2f1]"
             >
               {showNewFamilyForm ? "Fechar nova família" : "+ Nova família"}
             </button>
@@ -647,7 +594,7 @@ export function FamilyWorkspace({
         {feedback && (
           <div
             role={feedback.type === "error" ? "alert" : "status"}
-            className={`rounded-xl border px-4 py-3 text-sm ${
+            className={`rounded-2xl border px-4 py-3 text-sm font-medium ${
               feedback.type === "error"
                 ? "border-red-200 bg-red-50 text-red-800"
                 : "border-emerald-200 bg-emerald-50 text-emerald-900"
@@ -657,41 +604,46 @@ export function FamilyWorkspace({
           </div>
         )}
 
-        {/* Aba Sono */}
-        {activeTab === "sleep" && activeMembership && (
-          selectedBaby ? (
-            <SleepSection
+        {/* INÍCIO ou DIÁRIO */}
+        {(activeNav === "home" || activeNav === "timeline") &&
+          activeMembership &&
+          (selectedBaby ? (
+            <DailyDashboardAndTimeline
+              mode={activeNav}
               familyId={activeMembership.family.id}
-              baby={selectedBaby}
+              babies={activeBabies}
+              selectedBaby={selectedBaby}
               userId={userId}
               permissions={activeMembership.permissions}
               isAdmin={isAdmin}
               timeZone={displayTimezone}
-              sleepEvents={sleepEvents}
+              events={timelineEvents}
+              onSelectBaby={handleBabySwitch}
+              onOpenTimeline={() => setActiveNav("timeline")}
               onFeedback={handleFeedback}
             />
           ) : (
-            <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-              <h2 className="text-base font-bold text-[#1f2933]">
-                Cadastre o primeiro bebê para registrar o sono
-              </h2>
-              <p className="mt-1 text-sm text-[#52606d]">
-                Antes de lançar registros de sono, adicione um bebê na aba{" "}
-                <strong>Bebês</strong>.
+            <section className="rounded-3xl border border-[#e9e2d8] bg-white p-6 shadow-2xs">
+              <h1 className="text-lg font-extrabold text-[#1c2731]">
+                Cadastre o primeiro bebê da família
+              </h1>
+              <p className="mt-1.5 text-sm text-[#5a6772]">
+                Assim que cadastrar um bebê, o dashboard de ações rápidas (sono,
+                alimentação, fraldas, banho, medicamentos e atividades) e a linha
+                do tempo ficarão prontos aqui.
               </p>
               <button
                 type="button"
-                onClick={() => setActiveTab("babies")}
-                className="mt-4 cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#245957]"
+                onClick={() => setActiveNav("babies")}
+                className="mt-4 cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-3 text-sm font-bold text-white hover:bg-[#235957]"
               >
-                Ir para Bebês
+                Cadastrar bebê agora
               </button>
             </section>
-          )
-        )}
+          ))}
 
-        {/* Aba Bebês */}
-        {activeTab === "babies" && activeMembership && (
+        {/* BEBÊS */}
+        {activeNav === "babies" && activeMembership && (
           <BabiesSection
             familyId={activeMembership.family.id}
             userId={userId}
@@ -700,690 +652,813 @@ export function FamilyWorkspace({
             activeBabyId={selectedBaby?.id ?? null}
             onSelectBaby={(babyId) => {
               handleBabySwitch(babyId);
-              setActiveTab("sleep");
+              setActiveNav("home");
             }}
             onFeedback={handleFeedback}
           />
         )}
 
-        {/* Formulário Criar Nova Família */}
-        {activeTab === "family" && showNewFamilyForm && (
-          <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-            <h2 className="text-base font-bold text-[#1f2933]">
-              Criar nova família
-            </h2>
-            <p className="mt-1 text-sm text-[#52606d]">
-              Cada família tem seu próprio ambiente isolado. Você entrará
-              automaticamente como Pai/Mãe Administrador.
-            </p>
-            <form
-              onSubmit={handleCreateFamily}
-              className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2"
-            >
-              <div>
-                <label
-                  htmlFor="newFamilyName"
-                  className="block text-sm font-medium text-[#1f2933]"
-                >
-                  Nome da família
-                </label>
-                <input
-                  id="newFamilyName"
-                  type="text"
-                  required
-                  value={newFamilyName}
-                  onChange={(e) => setNewFamilyName(e.target.value)}
-                  placeholder="Ex.: Família Silva"
-                  className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="newFamilyTz"
-                  className="block text-sm font-medium text-[#1f2933]"
-                >
-                  Fuso horário da família
-                </label>
-                <select
-                  id="newFamilyTz"
-                  value={newFamilyTz}
-                  onChange={(e) => setNewFamilyTz(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                >
-                  {BRAZILIAN_TIMEZONES.map((tz) => (
-                    <option key={tz.value} value={tz.value}>
-                      {tz.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
+        {/* FAMÍLIA, CONVITES, AUDITORIA E PERFIL */}
+        {activeNav === "family" && (
+          <div className="space-y-5">
+            {/* Sub-abas da seção Família */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
-                  type="submit"
-                  disabled={creatingFamily}
-                  className="cursor-pointer rounded-xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:opacity-60"
+                  type="button"
+                  onClick={() => setFamilySubTab("members")}
+                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                    familySubTab === "members"
+                      ? "bg-[#2e6f6d] text-white"
+                      : "border border-[#e9e2d8] bg-white text-[#5a6772]"
+                  }`}
                 >
-                  {creatingFamily ? "Criando..." : "Criar família"}
+                  Participantes e convites
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setFamilySubTab("audit")}
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                      familySubTab === "audit"
+                        ? "bg-[#2e6f6d] text-white"
+                        : "border border-[#e9e2d8] bg-white text-[#5a6772]"
+                    }`}
+                  >
+                    Auditoria ({auditLogs.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFamilySubTab("profile")}
+                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                    familySubTab === "profile"
+                      ? "bg-[#2e6f6d] text-white"
+                      : "border border-[#e9e2d8] bg-white text-[#5a6772]"
+                  }`}
+                >
+                  Meu perfil
                 </button>
               </div>
-            </form>
-          </section>
-        )}
 
-        {/* Conteúdo da família ativa */}
-        {activeTab === "family" && activeMembership && (
-          <>
-            <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-[#1f2933]">
+              <button
+                type="button"
+                onClick={() => {
+                  setFamilySubTab("members");
+                  setShowNewFamilyForm((prev) => !prev);
+                }}
+                className="cursor-pointer rounded-full border border-[#2e6f6d] bg-white px-3.5 py-1.5 text-xs font-bold text-[#2e6f6d] sm:hidden"
+              >
+                {showNewFamilyForm ? "Fechar" : "+ Nova família"}
+              </button>
+            </div>
+
+            {/* Criar nova família */}
+            {familySubTab === "members" && showNewFamilyForm && (
+              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+                <h2 className="text-base font-extrabold text-[#1c2731]">
+                  Criar nova família
+                </h2>
+                <p className="mt-1 text-xs text-[#5a6772]">
+                  Cada família possui ambiente isolado com RLS. Você entra
+                  automaticamente como Pai/Mãe Administrador.
+                </p>
+                <form
+                  onSubmit={handleCreateFamily}
+                  className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2"
+                >
+                  <div>
+                    <label
+                      htmlFor="newFamilyName"
+                      className="block text-xs font-semibold text-[#1c2731]"
+                    >
+                      Nome da família
+                    </label>
+                    <input
+                      id="newFamilyName"
+                      type="text"
+                      required
+                      value={newFamilyName}
+                      onChange={(e) => setNewFamilyName(e.target.value)}
+                      placeholder="Ex.: Família Silva"
+                      className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="newFamilyTz"
+                      className="block text-xs font-semibold text-[#1c2731]"
+                    >
+                      Fuso horário da família
+                    </label>
+                    <select
+                      id="newFamilyTz"
+                      value={newFamilyTz}
+                      onChange={(e) => setNewFamilyTz(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                    >
+                      {BRAZILIAN_TIMEZONES.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={creatingFamily}
+                      className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                    >
+                      {creatingFamily ? "Criando..." : "Criar família"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
+
+            {/* Participantes e Convites */}
+            {familySubTab === "members" && activeMembership && (
+              <>
+                <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+                  <h2 className="text-base font-extrabold text-[#1c2731]">
                     Participantes — {activeMembership.family.name}
                   </h2>
-                  <p className="mt-0.5 text-xs text-[#52606d]">
-                    Fuso configurado: {activeMembership.family.default_timezone}
+                  <p className="mt-0.5 text-xs text-[#5a6772]">
+                    Fuso da família: {activeMembership.family.default_timezone}
                   </p>
-                </div>
-              </div>
 
-              <ul className="mt-4 space-y-3">
-                {members.map((member) => {
-                  const isSelf = member.user_id === userId;
-                  const isEditing = editingMemberId === member.id;
-                  const isConfirmingRevoke = confirmRevokeMemberId === member.id;
-                  const authorizedBabyIds = memberBabyAccess
-                    .filter((row) => row.family_member_id === member.id)
-                    .map((row) => row.baby_id);
+                  <ul className="mt-4 space-y-3">
+                    {members.map((member) => {
+                      const isSelf = member.user_id === userId;
+                      const isEditing = editingMemberId === member.id;
+                      const isConfirmingRevoke =
+                        confirmRevokeMemberId === member.id;
+                      const authorizedBabyIds = memberBabyAccess
+                        .filter((row) => row.family_member_id === member.id)
+                        .map((row) => row.baby_id);
 
-                  return (
-                    <li
-                      key={member.id}
-                      className="rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-4"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-[#1f2933]">
-                              {member.profile?.full_name || "Participante sem nome"}
-                              {isSelf ? " (Você)" : ""}
-                            </span>
-                            <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-[#2e6f6d] ring-1 ring-[#d6cfc4]">
-                              {FAMILY_ROLE_LABELS_PT_BR[member.role]}
-                            </span>
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                member.status === "active"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-slate-200 text-slate-700"
-                              }`}
-                            >
-                              {member.status === "active" ? "Ativo" : "Revogado"}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs text-[#52606d]">
-                            Entrou em{" "}
-                            {formatDateTimeBR(member.joined_at, displayTimezone)}
-                            {member.role !== "admin"
-                              ? member.all_babies_access
-                                ? " · Acesso: todos os bebês"
-                                : ` · Acesso restrito (${authorizedBabyIds.length} bebê(s))`
-                              : ""}
-                            {member.revoked_at
-                              ? ` · Revogado em ${formatDateTimeBR(member.revoked_at, displayTimezone)}`
-                              : ""}
-                          </p>
-                        </div>
-
-                        {isAdmin && member.status === "active" && !isSelf && (
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                isEditing
-                                  ? setEditingMemberId(null)
-                                  : startEditMember(member)
-                              }
-                              className="cursor-pointer rounded-lg border border-[#d6cfc4] bg-white px-3 py-1.5 text-xs font-semibold text-[#1f2933] hover:bg-slate-50"
-                            >
-                              {isEditing ? "Cancelar" : "Permissões"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingMemberId(null);
-                                setConfirmRevokeMemberId(
-                                  isConfirmingRevoke ? null : member.id,
-                                );
-                              }}
-                              className="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                            >
-                              Revogar acesso
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {isEditing && (
-                        <div className="mt-4 space-y-4 rounded-xl border border-[#d6cfc4] bg-white p-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-[#1f2933]">
-                              Papel
-                            </label>
-                            <select
-                              value={editRole}
-                              onChange={(e) => {
-                                const nextRole = e.target.value as FamilyRole;
-                                setEditRole(nextRole);
-                                setEditPerms({
-                                  ...DEFAULT_ROLE_PERMISSIONS[nextRole],
-                                });
-                              }}
-                              className="mt-1 rounded-lg border border-[#d6cfc4] px-3 py-1.5 text-sm text-[#1f2933]"
-                            >
-                              <option value="caregiver">
-                                {FAMILY_ROLE_LABELS_PT_BR.caregiver}
-                              </option>
-                              <option value="viewer">
-                                {FAMILY_ROLE_LABELS_PT_BR.viewer}
-                              </option>
-                              <option value="admin">
-                                {FAMILY_ROLE_LABELS_PT_BR.admin}
-                              </option>
-                            </select>
-                          </div>
-
-                          {/* Controle granular por bebê específico */}
-                          {editRole !== "admin" && activeBabies.length > 0 && (
-                            <fieldset className="space-y-2 rounded-lg border border-[#e5e0d8] bg-[#faf8f5] p-3">
-                              <legend className="px-1 text-xs font-semibold text-[#1f2933]">
-                                Bebês autorizados para este participante
-                              </legend>
-                              <label className="flex items-center gap-2 text-xs font-medium text-[#1f2933]">
-                                <input
-                                  type="checkbox"
-                                  checked={editAllBabiesAccess}
-                                  onChange={(e) =>
-                                    setEditAllBabiesAccess(e.target.checked)
-                                  }
-                                />
-                                Permitir acesso a todos os bebês desta família
-                              </label>
-
-                              {!editAllBabiesAccess && (
-                                <div className="mt-2 space-y-1.5 pl-4">
-                                  {activeBabies.map((b) => (
-                                    <label
-                                      key={b.id}
-                                      className="flex items-center gap-2 text-xs text-[#1f2933]"
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={editSelectedBabyIds.includes(
-                                          b.id,
-                                        )}
-                                        onChange={(e) =>
-                                          setEditSelectedBabyIds((prev) =>
-                                            e.target.checked
-                                              ? [...prev, b.id]
-                                              : prev.filter((id) => id !== b.id),
-                                          )
-                                        }
-                                      />
-                                      {b.nickname
-                                        ? `${b.name} (${b.nickname})`
-                                        : b.name}
-                                    </label>
-                                  ))}
-                                </div>
-                              )}
-                            </fieldset>
-                          )}
-
-                          <fieldset className="space-y-2">
-                            <legend className="text-xs font-semibold text-[#1f2933]">
-                              Permissões detalhadas
-                            </legend>
-                            {PERMISSION_LABELS.map((perm) => (
-                              <label
-                                key={perm.key}
-                                className="flex items-center gap-2 text-xs text-[#1f2933]"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={editPerms[perm.key]}
-                                  disabled={editRole === "admin"}
-                                  onChange={(e) =>
-                                    setEditPerms((prev) => ({
-                                      ...prev,
-                                      [perm.key]: e.target.checked,
-                                    }))
-                                  }
-                                />
-                                {perm.label}
-                              </label>
-                            ))}
-                          </fieldset>
-
-                          <button
-                            type="button"
-                            disabled={savingMember}
-                            onClick={() => handleSaveMemberAccess(member.id)}
-                            className="cursor-pointer rounded-lg bg-[#2e6f6d] px-4 py-2 text-xs font-semibold text-white hover:bg-[#245957] disabled:opacity-60"
-                          >
-                            {savingMember ? "Salvando..." : "Salvar permissões"}
-                          </button>
-                        </div>
-                      )}
-
-                      {isConfirmingRevoke && (
-                        <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900">
-                          <p className="font-semibold">
-                            Confirmar revogação de acesso?
-                          </p>
-                          <p className="mt-1">
-                            Esta conta perderá imediatamente o acesso a todos os
-                            dados desta família. O histórico de registros antigos
-                            permanece preservado.
-                          </p>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              disabled={busyActionId === member.id}
-                              onClick={() => handleConfirmRevokeMember(member.id)}
-                              className="cursor-pointer rounded-lg bg-red-700 px-3 py-1.5 font-semibold text-white hover:bg-red-800 disabled:opacity-60"
-                            >
-                              {busyActionId === member.id
-                                ? "Revogando..."
-                                : "Sim, revogar agora"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmRevokeMemberId(null)}
-                              className="cursor-pointer rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-900"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-
-            {/* Convites (somente admin) */}
-            {isAdmin && (
-              <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-                <h2 className="text-base font-bold text-[#1f2933]">
-                  Convidar babá ou outro responsável
-                </h2>
-                <p className="mt-1 text-sm text-[#52606d]">
-                  O link gerado é individual, tem prazo de validade e só pode ser
-                  aceito pelo e-mail convidado.
-                </p>
-
-                <form onSubmit={handleCreateInvite} className="mt-4 space-y-4">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div className="sm:col-span-1">
-                      <label
-                        htmlFor="inviteEmail"
-                        className="block text-sm font-medium text-[#1f2933]"
-                      >
-                        E-mail do convidado
-                      </label>
-                      <input
-                        id="inviteEmail"
-                        type="email"
-                        required
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                        placeholder="baba@exemplo.com"
-                        className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="inviteRole"
-                        className="block text-sm font-medium text-[#1f2933]"
-                      >
-                        Papel
-                      </label>
-                      <select
-                        id="inviteRole"
-                        value={inviteRole}
-                        onChange={(e) =>
-                          handleInviteRoleChange(e.target.value as FamilyRole)
-                        }
-                        className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                      >
-                        <option value="caregiver">
-                          {FAMILY_ROLE_LABELS_PT_BR.caregiver}
-                        </option>
-                        <option value="viewer">
-                          {FAMILY_ROLE_LABELS_PT_BR.viewer}
-                        </option>
-                        <option value="admin">
-                          {FAMILY_ROLE_LABELS_PT_BR.admin}
-                        </option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="inviteHours"
-                        className="block text-sm font-medium text-[#1f2933]"
-                      >
-                        Validade
-                      </label>
-                      <select
-                        id="inviteHours"
-                        value={inviteHours}
-                        onChange={(e) => setInviteHours(Number(e.target.value))}
-                        className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                      >
-                        <option value={24}>24 horas</option>
-                        <option value={72}>3 dias (72 horas)</option>
-                        <option value={168}>7 dias</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <fieldset className="rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-4">
-                    <legend className="px-1 text-xs font-semibold text-[#1f2933]">
-                      Permissões iniciais do convite
-                    </legend>
-                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {PERMISSION_LABELS.map((perm) => (
-                        <label
-                          key={perm.key}
-                          className="flex items-center gap-2 text-xs text-[#1f2933]"
+                      return (
+                        <li
+                          key={member.id}
+                          className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-4"
                         >
-                          <input
-                            type="checkbox"
-                            checked={invitePerms[perm.key]}
-                            disabled={inviteRole === "admin"}
-                            onChange={(e) =>
-                              setInvitePerms((prev) => ({
-                                ...prev,
-                                [perm.key]: e.target.checked,
-                              }))
-                            }
-                          />
-                          {perm.label}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-
-                  <button
-                    type="submit"
-                    disabled={creatingInvite}
-                    className="cursor-pointer rounded-xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:opacity-60"
-                  >
-                    {creatingInvite ? "Gerando link..." : "Gerar link de convite"}
-                  </button>
-                </form>
-
-                {generatedInviteUrl && (
-                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                    <p className="text-xs font-semibold text-emerald-900">
-                      Link de convite gerado (exibido apenas uma vez por segurança):
-                    </p>
-                    <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                      <input
-                        type="text"
-                        readOnly
-                        value={generatedInviteUrl}
-                        aria-label="Link de convite gerado"
-                        className="flex-1 rounded-lg border border-emerald-300 bg-white px-3 py-2 font-mono text-xs text-[#1f2933]"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleCopyInviteLink}
-                        className="cursor-pointer rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-                      >
-                        {copiedLink ? "Copiado!" : "Copiar link"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {invitations.length > 0 && (
-                  <div className="mt-6">
-                    <h3 className="text-sm font-semibold text-[#1f2933]">
-                      Convites recentes
-                    </h3>
-                    <ul className="mt-3 space-y-2.5">
-                      {invitations.map((inv) => {
-                        const isConfirming = confirmRevokeInviteId === inv.id;
-                        return (
-                          <li
-                            key={inv.id}
-                            className="rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-3.5 text-xs"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <p className="font-semibold text-[#1f2933]">
-                                  {inv.invited_email} ·{" "}
-                                  <span className="text-[#2e6f6d]">
-                                    {FAMILY_ROLE_LABELS_PT_BR[inv.role]}
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-bold text-[#1c2731]">
+                                  {member.profile?.full_name ||
+                                    "Participante sem nome"}
+                                  {isSelf ? " (Você)" : ""}
+                                </span>
+                                {member.relationship_label && (
+                                  <span className="rounded-full bg-[#e6f2f1] px-2.5 py-0.5 text-xs font-bold text-[#2e6f6d]">
+                                    {member.relationship_label}
                                   </span>
-                                </p>
-                                <p className="mt-0.5 text-[#52606d]">
-                                  Status:{" "}
-                                  <strong>
-                                    {INVITATION_STATUS_LABELS[inv.status] ??
-                                      inv.status}
-                                  </strong>{" "}
-                                  · Validade:{" "}
-                                  {formatDateTimeBR(
-                                    inv.expires_at,
-                                    displayTimezone,
-                                  )}
-                                </p>
+                                )}
+                                <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-[#5a6772] ring-1 ring-[#e9e2d8]">
+                                  {FAMILY_ROLE_LABELS_PT_BR[member.role]}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                    member.status === "active"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : "bg-slate-200 text-slate-700"
+                                  }`}
+                                >
+                                  {member.status === "active"
+                                    ? "Ativo"
+                                    : "Revogado"}
+                                </span>
                               </div>
+                              <p className="mt-1 text-xs text-[#5a6772]">
+                                Entrou em{" "}
+                                {formatDateTimeBR(
+                                  member.joined_at,
+                                  displayTimezone,
+                                )}
+                                {member.role !== "admin"
+                                  ? member.all_babies_access
+                                    ? " · Todos os bebês"
+                                    : ` · Restrito a ${authorizedBabyIds.length} bebê(s)`
+                                  : ""}
+                              </p>
+                            </div>
 
-                              {inv.status === "pending" && (
+                            {isAdmin && member.status === "active" && (
+                              <div className="flex flex-wrap gap-2">
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setConfirmRevokeInviteId(
-                                      isConfirming ? null : inv.id,
-                                    )
+                                    isEditing
+                                      ? setEditingMemberId(null)
+                                      : startEditMember(member)
                                   }
-                                  className="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
+                                  className="cursor-pointer rounded-xl border border-[#dcd4c8] bg-white px-3 py-1.5 text-xs font-semibold text-[#1c2731] hover:bg-slate-50"
                                 >
-                                  Revogar convite
+                                  {isEditing
+                                    ? "Cancelar"
+                                    : isSelf
+                                      ? "Vínculo"
+                                      : "Permissões"}
                                 </button>
-                              )}
-                            </div>
+                                {!isSelf && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingMemberId(null);
+                                      setConfirmRevokeMemberId(
+                                        isConfirmingRevoke ? null : member.id,
+                                      );
+                                    }}
+                                    className="cursor-pointer rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    Revogar acesso
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
 
-                            {isConfirming && (
-                              <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#e5e0d8] pt-2.5">
-                                <span className="text-red-800">
-                                  Invalidar este link de convite?
-                                </span>
+                          {isEditing && (
+                            <div className="mt-4 space-y-4 rounded-2xl border border-[#dcd4c8] bg-white p-4">
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="block text-xs font-semibold text-[#1c2731]">
+                                    Vínculo exibido na linha do tempo
+                                  </label>
+                                  <select
+                                    value={editRelationship}
+                                    onChange={(e) =>
+                                      setEditRelationship(e.target.value)
+                                    }
+                                    className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2 text-sm"
+                                  >
+                                    <option value="">Não especificado</option>
+                                    {RELATIONSHIP_OPTIONS_PT_BR.map((rel) => (
+                                      <option key={rel} value={rel}>
+                                        {rel}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {!isSelf && (
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#1c2731]">
+                                      Nível de acesso
+                                    </label>
+                                    <select
+                                      value={editRole}
+                                      onChange={(e) => {
+                                        const nextRole = e.target
+                                          .value as FamilyRole;
+                                        setEditRole(nextRole);
+                                        setEditPerms({
+                                          ...DEFAULT_ROLE_PERMISSIONS[nextRole],
+                                        });
+                                      }}
+                                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2 text-sm"
+                                    >
+                                      <option value="caregiver">
+                                        {FAMILY_ROLE_LABELS_PT_BR.caregiver}
+                                      </option>
+                                      <option value="viewer">
+                                        {FAMILY_ROLE_LABELS_PT_BR.viewer}
+                                      </option>
+                                      <option value="admin">
+                                        {FAMILY_ROLE_LABELS_PT_BR.admin}
+                                      </option>
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+
+                              {!isSelf &&
+                                editRole !== "admin" &&
+                                activeBabies.length > 0 && (
+                                  <fieldset className="space-y-2 rounded-xl border border-[#e9e2d8] bg-[#faf7f2] p-3">
+                                    <legend className="px-1 text-xs font-semibold text-[#1c2731]">
+                                      Bebês autorizados
+                                    </legend>
+                                    <label className="flex items-center gap-2 text-xs font-medium text-[#1c2731]">
+                                      <input
+                                        type="checkbox"
+                                        checked={editAllBabiesAccess}
+                                        onChange={(e) =>
+                                          setEditAllBabiesAccess(
+                                            e.target.checked,
+                                          )
+                                        }
+                                      />
+                                      Permitir acesso a todos os bebês
+                                    </label>
+                                    {!editAllBabiesAccess && (
+                                      <div className="space-y-1.5 pl-4 pt-1">
+                                        {activeBabies.map((b) => (
+                                          <label
+                                            key={b.id}
+                                            className="flex items-center gap-2 text-xs text-[#1c2731]"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={editSelectedBabyIds.includes(
+                                                b.id,
+                                              )}
+                                              onChange={(e) =>
+                                                setEditSelectedBabyIds((prev) =>
+                                                  e.target.checked
+                                                    ? [...prev, b.id]
+                                                    : prev.filter(
+                                                        (id) => id !== b.id,
+                                                      ),
+                                                )
+                                              }
+                                            />
+                                            {b.nickname
+                                              ? `${b.name} (${b.nickname})`
+                                              : b.name}
+                                          </label>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </fieldset>
+                                )}
+
+                              {!isSelf && (
+                                <fieldset className="space-y-2">
+                                  <legend className="text-xs font-semibold text-[#1c2731]">
+                                    Permissões detalhadas
+                                  </legend>
+                                  {PERMISSION_LABELS.map((perm) => (
+                                    <label
+                                      key={perm.key}
+                                      className="flex items-center gap-2 text-xs text-[#1c2731]"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={editPerms[perm.key]}
+                                        disabled={editRole === "admin"}
+                                        onChange={(e) =>
+                                          setEditPerms((prev) => ({
+                                            ...prev,
+                                            [perm.key]: e.target.checked,
+                                          }))
+                                        }
+                                      />
+                                      {perm.label}
+                                    </label>
+                                  ))}
+                                </fieldset>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={savingMember}
+                                onClick={() =>
+                                  handleSaveMemberAccess(member.id)
+                                }
+                                className="cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-2 text-xs font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                              >
+                                {savingMember ? "Salvando..." : "Salvar"}
+                              </button>
+                            </div>
+                          )}
+
+                          {isConfirmingRevoke && (
+                            <div className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900">
+                              <p className="font-semibold">
+                                Confirmar revogação de acesso?
+                              </p>
+                              <p className="mt-1">
+                                O acesso desta conta será bloqueado
+                                imediatamente, preservando o histórico de
+                                autoria.
+                              </p>
+                              <div className="mt-3 flex flex-wrap gap-2">
                                 <button
                                   type="button"
-                                  disabled={busyActionId === inv.id}
-                                  onClick={() => handleConfirmRevokeInvite(inv.id)}
-                                  className="cursor-pointer rounded-lg bg-red-700 px-3 py-1 font-semibold text-white"
+                                  disabled={busyActionId === member.id}
+                                  onClick={() =>
+                                    handleConfirmRevokeMember(member.id)
+                                  }
+                                  className="cursor-pointer rounded-xl bg-red-700 px-3 py-1.5 font-semibold text-white hover:bg-red-800 disabled:opacity-60"
                                 >
-                                  Confirmar
+                                  {busyActionId === member.id
+                                    ? "Revogando..."
+                                    : "Sim, revogar agora"}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmRevokeInviteId(null)}
-                                  className="cursor-pointer rounded-lg border border-[#d6cfc4] bg-white px-3 py-1 font-semibold text-[#1f2933]"
+                                  onClick={() => setConfirmRevokeMemberId(null)}
+                                  className="cursor-pointer rounded-xl border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-900"
                                 >
                                   Cancelar
                                 </button>
                               </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+
+                {/* Convites (admin) */}
+                {isAdmin && (
+                  <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+                    <h2 className="text-base font-extrabold text-[#1c2731]">
+                      Convidar babá ou responsável
+                    </h2>
+                    <p className="mt-1 text-xs text-[#5a6772]">
+                      O link gerado é individual, tem validade e só pode ser
+                      aceito pelo e-mail convidado.
+                    </p>
+
+                    <form
+                      onSubmit={handleCreateInvite}
+                      className="mt-4 space-y-4"
+                    >
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label
+                            htmlFor="inviteEmail"
+                            className="block text-xs font-semibold text-[#1c2731]"
+                          >
+                            E-mail do convidado
+                          </label>
+                          <input
+                            id="inviteEmail"
+                            type="email"
+                            required
+                            value={inviteEmail}
+                            onChange={(e) => setInviteEmail(e.target.value)}
+                            placeholder="baba@exemplo.com"
+                            className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="inviteRole"
+                            className="block text-xs font-semibold text-[#1c2731]"
+                          >
+                            Papel
+                          </label>
+                          <select
+                            id="inviteRole"
+                            value={inviteRole}
+                            onChange={(e) =>
+                              handleInviteRoleChange(
+                                e.target.value as FamilyRole,
+                              )
+                            }
+                            className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm"
+                          >
+                            <option value="caregiver">
+                              {FAMILY_ROLE_LABELS_PT_BR.caregiver}
+                            </option>
+                            <option value="viewer">
+                              {FAMILY_ROLE_LABELS_PT_BR.viewer}
+                            </option>
+                            <option value="admin">
+                              {FAMILY_ROLE_LABELS_PT_BR.admin}
+                            </option>
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="inviteHours"
+                            className="block text-xs font-semibold text-[#1c2731]"
+                          >
+                            Validade
+                          </label>
+                          <select
+                            id="inviteHours"
+                            value={inviteHours}
+                            onChange={(e) =>
+                              setInviteHours(Number(e.target.value))
+                            }
+                            className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm"
+                          >
+                            <option value={24}>24 horas</option>
+                            <option value={72}>3 dias (72h)</option>
+                            <option value={168}>7 dias</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <fieldset className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-4">
+                        <legend className="px-1 text-xs font-semibold text-[#1c2731]">
+                          Permissões iniciais do convite
+                        </legend>
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {PERMISSION_LABELS.map((perm) => (
+                            <label
+                              key={perm.key}
+                              className="flex items-center gap-2 text-xs text-[#1c2731]"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={invitePerms[perm.key]}
+                                disabled={inviteRole === "admin"}
+                                onChange={(e) =>
+                                  setInvitePerms((prev) => ({
+                                    ...prev,
+                                    [perm.key]: e.target.checked,
+                                  }))
+                                }
+                              />
+                              {perm.label}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <button
+                        type="submit"
+                        disabled={creatingInvite}
+                        className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                      >
+                        {creatingInvite
+                          ? "Gerando link..."
+                          : "Gerar link de convite"}
+                      </button>
+                    </form>
+
+                    {generatedInviteUrl && (
+                      <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                        <p className="text-xs font-bold text-emerald-900">
+                          Link de convite gerado (exibido uma única vez):
+                        </p>
+                        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="text"
+                            readOnly
+                            value={generatedInviteUrl}
+                            aria-label="Link de convite gerado"
+                            className="flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 font-mono text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleCopyInviteLink}
+                            className="cursor-pointer rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                          >
+                            {copiedLink ? "Copiado!" : "Copiar link"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {invitations.length > 0 && (
+                      <ul className="mt-5 space-y-2.5">
+                        {invitations.map((inv) => {
+                          const isConfirming = confirmRevokeInviteId === inv.id;
+                          return (
+                            <li
+                              key={inv.id}
+                              className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="font-bold text-[#1c2731]">
+                                    {inv.invited_email} ·{" "}
+                                    <span className="text-[#2e6f6d]">
+                                      {FAMILY_ROLE_LABELS_PT_BR[inv.role]}
+                                    </span>
+                                  </p>
+                                  <p className="mt-0.5 text-[#5a6772]">
+                                    Status:{" "}
+                                    <strong>
+                                      {INVITATION_STATUS_LABELS[inv.status] ??
+                                        inv.status}
+                                    </strong>{" "}
+                                    · Validade:{" "}
+                                    {formatDateTimeBR(
+                                      inv.expires_at,
+                                      displayTimezone,
+                                    )}
+                                  </p>
+                                </div>
+                                {inv.status === "pending" && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmRevokeInviteId(
+                                        isConfirming ? null : inv.id,
+                                      )
+                                    }
+                                    className="cursor-pointer rounded-xl border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
+                                  >
+                                    Revogar convite
+                                  </button>
+                                )}
+                              </div>
+                              {isConfirming && (
+                                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#e9e2d8] pt-2.5">
+                                  <span className="text-red-800">
+                                    Invalidar este convite?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === inv.id}
+                                    onClick={() =>
+                                      handleConfirmRevokeInvite(inv.id)
+                                    }
+                                    className="cursor-pointer rounded-lg bg-red-700 px-3 py-1 font-semibold text-white"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmRevokeInviteId(null)
+                                    }
+                                    className="cursor-pointer rounded-lg border border-[#dcd4c8] bg-white px-3 py-1 font-semibold"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+
+            {/* Auditoria (admin) */}
+            {familySubTab === "audit" && isAdmin && activeMembership && (
+              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+                <h2 className="text-base font-extrabold text-[#1c2731]">
+                  Trilha de auditoria — {activeMembership.family.name}
+                </h2>
+                <p className="mt-1 text-xs text-[#5a6772]">
+                  Registros imutáveis gravados automaticamente no PostgreSQL.
+                </p>
+                {auditLogs.length === 0 ? (
+                  <p className="mt-4 text-sm text-[#5a6772]">
+                    Nenhum evento de auditoria registrado ainda.
+                  </p>
+                ) : (
+                  <ul className="mt-4 space-y-2">
+                    {auditLogs.map((log) => (
+                      <li
+                        key={log.id}
+                        className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] px-4 py-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[#1c2731]">
+                            {AUDIT_ACTION_LABELS[log.action] ?? log.action} ·{" "}
+                            <code className="rounded bg-white px-1.5 py-0.5 text-[11px]">
+                              {log.entity_type}
+                            </code>
+                          </span>
+                          <span className="text-[#5a6772]">
+                            {formatDateTimeBR(log.created_at, displayTimezone)}
+                          </span>
+                        </div>
+                        {log.changed_fields.length > 0 && (
+                          <p className="mt-1 text-[#5a6772]">
+                            Campos alterados: {log.changed_fields.join(", ")}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </section>
             )}
 
-            {/* Resumo das permissões para não-admin */}
-            {!isAdmin && (
-              <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-                <h2 className="text-base font-bold text-[#1f2933]">
-                  Suas permissões nesta família
+            {/* Meu perfil */}
+            {familySubTab === "profile" && (
+              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+                <h2 className="text-base font-extrabold text-[#1c2731]">
+                  Meu perfil
                 </h2>
-                <ul className="mt-3 grid grid-cols-1 gap-2 text-sm text-[#52606d] sm:grid-cols-2">
-                  {PERMISSION_LABELS.map((perm) => (
-                    <li key={perm.key} className="flex items-center gap-2">
-                      <span
-                        className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                          activeMembership.permissions[perm.key]
-                            ? "bg-emerald-600"
-                            : "bg-slate-300"
-                        }`}
-                      />
-                      <span
-                        className={
-                          activeMembership.permissions[perm.key]
-                            ? "text-[#1f2933]"
-                            : "text-[#52606d] line-through"
-                        }
+                <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
+                  <div>
+                    <label
+                      htmlFor="profileEmail"
+                      className="block text-xs font-semibold text-[#1c2731]"
+                    >
+                      E-mail da conta
+                    </label>
+                    <input
+                      id="profileEmail"
+                      type="email"
+                      disabled
+                      value={userEmail}
+                      className="mt-1 w-full rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-3.5 py-2.5 text-sm text-[#5a6772]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="profileFullName"
+                        className="block text-xs font-semibold text-[#1c2731]"
                       >
-                        {perm.label}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                        Nome exibido nos registros
+                      </label>
+                      <input
+                        id="profileFullName"
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="profilePhone"
+                        className="block text-xs font-semibold text-[#1c2731]"
+                      >
+                        Telefone (opcional)
+                      </label>
+                      <input
+                        id="profilePhone"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="(11) 99999-9999"
+                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="profileTz"
+                      className="block text-xs font-semibold text-[#1c2731]"
+                    >
+                      Fuso horário preferido
+                    </label>
+                    <select
+                      id="profileTz"
+                      value={preferredTz}
+                      onChange={(e) => setPreferredTz(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm"
+                    >
+                      {BRAZILIAN_TIMEZONES.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                  >
+                    {savingProfile ? "Salvando..." : "Salvar perfil"}
+                  </button>
+                </form>
               </section>
             )}
-          </>
-        )}
-
-        {/* Aba Auditoria (somente admin) */}
-        {activeTab === "audit" && isAdmin && activeMembership && (
-          <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-            <h2 className="text-base font-bold text-[#1f2933]">
-              Trilha de auditoria — {activeMembership.family.name}
-            </h2>
-            <p className="mt-1 text-xs text-[#52606d]">
-              Registros imutáveis gerados automaticamente no banco de dados.
-            </p>
-            {auditLogs.length === 0 ? (
-              <p className="mt-4 text-sm text-[#52606d]">
-                Nenhum evento de auditoria registrado ainda.
-              </p>
-            ) : (
-              <ul className="mt-4 space-y-2">
-                {auditLogs.map((log) => (
-                  <li
-                    key={log.id}
-                    className="rounded-xl border border-[#e5e0d8] bg-[#faf8f5] px-4 py-3 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-[#1f2933]">
-                        {AUDIT_ACTION_LABELS[log.action] ?? log.action} ·{" "}
-                        <code className="rounded bg-white px-1.5 py-0.5 text-[11px]">
-                          {log.entity_type}
-                        </code>
-                      </span>
-                      <span className="text-[#52606d]">
-                        {formatDateTimeBR(log.created_at, displayTimezone)}
-                      </span>
-                    </div>
-                    {log.changed_fields.length > 0 && (
-                      <p className="mt-1 text-[#52606d]">
-                        Campos alterados: {log.changed_fields.join(", ")}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
-        {/* Aba Meu Perfil */}
-        {activeTab === "profile" && (
-          <section className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
-            <h2 className="text-base font-bold text-[#1f2933]">Meu perfil</h2>
-            <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
-              <div>
-                <label
-                  htmlFor="profileEmail"
-                  className="block text-sm font-medium text-[#1f2933]"
-                >
-                  E-mail da conta
-                </label>
-                <input
-                  id="profileEmail"
-                  type="email"
-                  disabled
-                  value={userEmail}
-                  className="mt-1.5 w-full rounded-xl border border-[#e5e0d8] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#52606d]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="profileFullName"
-                  className="block text-sm font-medium text-[#1f2933]"
-                >
-                  Nome exibido nos registros
-                </label>
-                <input
-                  id="profileFullName"
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="profileTz"
-                  className="block text-sm font-medium text-[#1f2933]"
-                >
-                  Fuso horário preferido
-                </label>
-                <select
-                  id="profileTz"
-                  value={preferredTz}
-                  onChange={(e) => setPreferredTz(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d]"
-                >
-                  {BRAZILIAN_TIMEZONES.map((tz) => (
-                    <option key={tz.value} value={tz.value}>
-                      {tz.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                disabled={savingProfile}
-                className="cursor-pointer rounded-xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:opacity-60"
-              >
-                {savingProfile ? "Salvando..." : "Salvar perfil"}
-              </button>
-            </form>
-          </section>
+          </div>
         )}
       </div>
 
-      <footer className="mt-8 rounded-xl border border-[#e5e0d8] bg-white/80 px-4 py-3 text-xs leading-relaxed text-[#52606d]">
-        <strong className="text-[#1f2933]">Aviso importante:</strong> o BabyCare
+      <footer className="mt-8 rounded-2xl border border-[#e9e2d8] bg-white/80 px-4 py-3 text-xs leading-relaxed text-[#5a6772]">
+        <strong className="text-[#1c2731]">Aviso importante:</strong> o BabyCare
         apenas registra informações fornecidas pelos responsáveis e não realiza
         diagnósticos, prescrições ou recomendações médicas.
       </footer>
+
+      {/* BARRA DE NAVEGAÇÃO INFERIOR ESTILO APP MOBILE */}
+      <nav
+        aria-label="Navegação móvel"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#e9e2d8] bg-white/95 px-2 py-2 backdrop-blur-xs sm:hidden"
+      >
+        {(
+          [
+            { id: "home", label: "Início", emoji: "🏠" },
+            { id: "timeline", label: "Diário", emoji: "🕒" },
+            { id: "babies", label: "Bebês", emoji: "👶" },
+            { id: "family", label: "Família", emoji: "👪" },
+          ] as const
+        ).map((item) => {
+          const active = activeNav === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveNav(item.id)}
+              className={`flex cursor-pointer flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-bold transition ${
+                active ? "bg-[#e6f2f1] text-[#2e6f6d]" : "text-[#5a6772]"
+              }`}
+            >
+              <span aria-hidden="true" className="text-base leading-none">
+                {item.emoji}
+              </span>
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

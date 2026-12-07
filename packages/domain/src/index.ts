@@ -1,3 +1,5 @@
+import type { FeedingUnit } from "@babycare/types";
+
 export const DEFAULT_TIMEZONE = "America/Sao_Paulo";
 
 export interface SleepDurationInput {
@@ -64,6 +66,34 @@ export function formatDurationPtBr(totalSeconds: number): string {
   return `${hours}h ${minutes}min`;
 }
 
+export interface FeedingAmountInput {
+  amount: number | null | undefined;
+  unit: FeedingUnit | null | undefined;
+}
+
+/**
+ * Agrupa totais de alimentação estritamente por unidade, sem jamais somar
+ * unidades incompatíveis (ex.: ml separado de g e de porções).
+ */
+export function aggregateFeedingByUnit(
+  items: readonly FeedingAmountInput[],
+): Partial<Record<FeedingUnit, number>> {
+  const totals: Partial<Record<FeedingUnit, number>> = {};
+  for (const item of items) {
+    if (
+      item.amount === null ||
+      item.amount === undefined ||
+      item.amount <= 0 ||
+      !item.unit
+    ) {
+      continue;
+    }
+    const current = totals[item.unit] ?? 0;
+    totals[item.unit] = Math.round((current + item.amount) * 100) / 100;
+  }
+  return totals;
+}
+
 /**
  * Formata um instante UTC para data e hora no padrão brasileiro (dd/mm/aaaa, 24h)
  * no fuso horário configurado da família.
@@ -107,6 +137,30 @@ export function formatTimeBR(
 }
 
 /**
+ * Retorna a chave de data local (`AAAA-MM-DD`) de um instante UTC no fuso da família.
+ */
+export function getLocalDateKey(
+  utcIso: string,
+  timeZone: string = DEFAULT_TIMEZONE,
+): string {
+  const date = new Date(utcIso);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("Instante UTC inválido.");
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Formata data civil ISO (AAAA-MM-DD) no padrão brasileiro (dd/mm/aaaa).
  */
 export function formatIsoDateBR(isoDate: string): string {
@@ -118,7 +172,7 @@ export function formatIsoDateBR(isoDate: string): string {
 }
 
 /**
- * Calcula descrição simples de idade em pt-BR a partir da data de nascimento (AAAA-MM-DD).
+ * Calcula descrição detalhada de idade em pt-BR ("meses e dias" ou "anos, meses e dias").
  */
 export function formatBabyAgePtBr(
   birthDateIso: string,
@@ -132,41 +186,55 @@ export function formatBabyAgePtBr(
   const birthMonth = Number(match[2]) - 1;
   const birthDay = Number(match[3]);
 
+  const refYear = referenceDate.getUTCFullYear();
+  const refMonth = referenceDate.getUTCMonth();
+  const refDay = referenceDate.getUTCDate();
+
   const birthUtc = Date.UTC(birthYear, birthMonth, birthDay);
-  const refUtc = Date.UTC(
-    referenceDate.getUTCFullYear(),
-    referenceDate.getUTCMonth(),
-    referenceDate.getUTCDate(),
-  );
+  const refUtc = Date.UTC(refYear, refMonth, refDay);
 
   if (refUtc < birthUtc) {
     return "Recém-nascido";
   }
 
-  const diffDays = Math.floor((refUtc - birthUtc) / 86_400_000);
-  if (diffDays < 30) {
-    return diffDays === 1 ? "1 dia" : `${diffDays} dias`;
+  let years = refYear - birthYear;
+  let months = refMonth - birthMonth;
+  let days = refDay - birthDay;
+
+  if (days < 0) {
+    const prevMonthLastDay = new Date(Date.UTC(refYear, refMonth, 0)).getUTCDate();
+    days += prevMonthLastDay;
+    months -= 1;
+  }
+  if (months < 0) {
+    months += 12;
+    years -= 1;
   }
 
-  let totalMonths =
-    (referenceDate.getUTCFullYear() - birthYear) * 12 +
-    (referenceDate.getUTCMonth() - birthMonth);
-  if (referenceDate.getUTCDate() < birthDay) {
-    totalMonths -= 1;
+  const parts: string[] = [];
+  if (years > 0) {
+    parts.push(years === 1 ? "1 ano" : `${years} anos`);
+  }
+  if (months > 0) {
+    parts.push(months === 1 ? "1 mês" : `${months} meses`);
+  }
+  if (days > 0 || parts.length === 0) {
+    parts.push(days === 1 ? "1 dia" : `${days} dias`);
   }
 
-  if (totalMonths < 12) {
-    return totalMonths === 1 ? "1 mês" : `${totalMonths} meses`;
-  }
+  if (parts.length === 1) return parts[0]!;
+  if (parts.length === 2) return `${parts[0]} e ${parts[1]}`;
+  return `${parts[0]}, ${parts[1]} e ${parts[2]}`;
+}
 
-  const years = Math.floor(totalMonths / 12);
-  const remMonths = totalMonths % 12;
-  const yearLabel = years === 1 ? "1 ano" : `${years} anos`;
-  if (remMonths === 0) {
-    return yearLabel;
-  }
-  const monthLabel = remMonths === 1 ? "1 mês" : `${remMonths} meses`;
-  return `${yearLabel} e ${monthLabel}`;
+/**
+ * Gera iniciais seguras (2 letras) para avatar do bebê enquanto não há foto.
+ */
+export function getInitials(name: string): string {
+  const clean = name.trim().split(/\s+/).filter(Boolean);
+  if (clean.length === 0) return "BB";
+  if (clean.length === 1) return clean[0]!.slice(0, 2).toUpperCase();
+  return `${clean[0]![0] ?? ""}${clean[clean.length - 1]![0] ?? ""}`.toUpperCase();
 }
 
 /**
