@@ -35,6 +35,7 @@ import {
   buildPrivateEventPhotoPath,
   formatTimeBR,
   getLocalDateKey,
+  localDateTimeToUtcIso,
 } from "@babycare/domain";
 import { EVENT_CATEGORY_META } from "@/components/categoryMeta";
 import {
@@ -127,12 +128,12 @@ export function QuickEventSheet({
   const [symptomsText, setSymptomsText] = useState("");
 
   function parseOccurredIso(localVal: string): string | null {
-    const dt = new Date(localVal);
-    if (Number.isNaN(dt.getTime())) {
+    try {
+      return localDateTimeToUtcIso(localVal, timeZone);
+    } catch {
       setLocalError("Informe uma data e horário válidos.");
       return null;
     }
-    return dt.toISOString();
   }
 
   async function handleFinishActiveSleep() {

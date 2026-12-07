@@ -11,6 +11,7 @@ import {
   formatTimeBR,
   getInitials,
   getLocalDateKey,
+  localDateTimeToUtcIso,
   sumCompletedSleepSeconds,
 } from "./index";
 
@@ -52,7 +53,7 @@ describe("@babycare/domain", () => {
     expect(totals).toEqual({ ml: 330, g: 120, portions: 1 });
   });
 
-  it("formata instantes UTC no padrão brasileiro, relógio 24h e chave de data local", () => {
+  it("formata instantes UTC no padrão brasileiro, relógio 24h, chave local e conversão para UTC", () => {
     const formatted = formatDateTimeBR(
       "2026-12-06T23:30:00Z",
       "America/Sao_Paulo",
@@ -67,6 +68,10 @@ describe("@babycare/domain", () => {
     expect(getLocalDateKey("2026-12-07T01:30:00Z", "America/Sao_Paulo")).toBe(
       "2026-12-06",
     );
+    // 23:31 no fuso de São Paulo (-03:00) deve virar 02:31 UTC do dia seguinte
+    expect(
+      localDateTimeToUtcIso("2026-12-06T23:31", "America/Sao_Paulo"),
+    ).toBe("2026-12-07T02:31:00.000Z");
   });
 
   it("calcula idade detalhada do bebê em dias, meses e anos respeitando o fuso horário", () => {

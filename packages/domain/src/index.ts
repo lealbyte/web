@@ -161,6 +161,59 @@ export function getLocalDateKey(
 }
 
 /**
+ * Converte data/hora civil ("AAAA-MM-DDTHH:mm") interpretada no fuso horário da família
+ * para instante UTC ISO, independentemente do fuso do dispositivo/navegador.
+ */
+export function localDateTimeToUtcIso(
+  localDateTime: string,
+  timeZone: string = DEFAULT_TIMEZONE,
+): string {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(
+      localDateTime.trim(),
+    );
+  if (!match) {
+    throw new Error("Data e horário inválidos.");
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? "0");
+
+  const guessMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const getOffsetMs = (utcMs: number): number => {
+    const parts = formatter.formatToParts(new Date(utcMs));
+    const y = Number(parts.find((p) => p.type === "year")?.value ?? "1970");
+    const m = Number(parts.find((p) => p.type === "month")?.value ?? "1");
+    const d = Number(parts.find((p) => p.type === "day")?.value ?? "1");
+    const rawH = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+    const h = rawH === 24 ? 0 : rawH;
+    const min = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+    const s = Number(parts.find((p) => p.type === "second")?.value ?? "0");
+    return Date.UTC(y, m - 1, d, h, min, s) - utcMs;
+  };
+
+  const firstOffset = getOffsetMs(guessMs);
+  const refinedMs = guessMs - firstOffset;
+  const secondOffset = getOffsetMs(refinedMs);
+  return new Date(guessMs - secondOffset).toISOString();
+}
+
+/**
  * Formata data civil ISO (AAAA-MM-DD) no padrão brasileiro (dd/mm/aaaa).
  */
 export function formatIsoDateBR(isoDate: string): string {
