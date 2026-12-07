@@ -11,7 +11,7 @@ export function GET() {
 
   return NextResponse.json({
     status: "ok",
-    phase: "phase-4b-notifications-handoff",
+    phase: "phase-5-mvp-homologation",
     supabaseConfigured: supabase.configured,
     timestampUtc: new Date().toISOString(),
   });

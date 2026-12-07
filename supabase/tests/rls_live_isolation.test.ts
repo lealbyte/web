@@ -509,6 +509,73 @@ describe.skipIf(!shouldRun)(
         .is("read_at", null);
       expect(unreadAfterMark.data).toEqual([]);
 
+      // 6.5 Fase 5 — Teste negativo obrigatório (SECURITY-LGPD): usuário `viewer` (somente leitura) NÃO cria, altera, exclui nem sobe fotos
+      const viewerEmail = `bc_viewera_${suffix}@mailinator.com`;
+      const clientViewerA = makeClient();
+      const signUpViewer = await clientViewerA.auth.signUp({
+        email: viewerEmail,
+        password,
+        options: { data: { full_name: "Avó Teste A" } },
+      });
+      expect(signUpViewer.error).toBeNull();
+      expect(signUpViewer.data.session).not.toBeNull();
+
+      const viewerInvite = await clientPaiA.rpc("create_family_invitation", {
+        p_family_id: famAId,
+        p_invited_email: viewerEmail,
+        p_role: "viewer",
+        p_all_babies_access: true,
+        p_baby_ids: [],
+        p_expires_in_hours: 24,
+      });
+      expect(viewerInvite.error).toBeNull();
+      const viewerAccept = await clientViewerA.rpc("accept_family_invitation", {
+        p_raw_token: viewerInvite.data[0].raw_token as string,
+      });
+      expect(viewerAccept.error).toBeNull();
+
+      // Positivo: viewer consegue consultar eventos da rotina normal (sono/alimentação)
+      const viewerReadEvents = await clientViewerA
+        .from("baby_events")
+        .select("id")
+        .eq("baby_id", baby1Id);
+      expect(viewerReadEvents.error).toBeNull();
+      expect((viewerReadEvents.data ?? []).length).toBeGreaterThanOrEqual(3);
+
+      // Negativo 1: viewer NÃO consegue cadastrar bebê
+      const viewerCreateBaby = await clientViewerA.from("babies").insert({
+        family_id: famAId,
+        name: "Bebê Proibido",
+        created_by: signUpViewer.data.user!.id,
+      });
+      expect(viewerCreateBaby.error).not.toBeNull();
+
+      // Negativo 2: viewer NÃO consegue registrar sono nem alimentação
+      const viewerRecordFeed = await clientViewerA.rpc("record_feeding_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T14:00:00Z",
+        p_feeding_type: "water",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(viewerRecordFeed.error).not.toBeNull();
+
+      // Negativo 3: viewer NÃO consegue excluir evento existente
+      const viewerDeleteEvent = await clientViewerA.rpc("soft_delete_baby_event", {
+        p_event_id: sleep1Id,
+      });
+      expect(viewerDeleteEvent.error).not.toBeNull();
+
+      // Negativo 4: viewer NÃO consegue subir foto no Storage privado
+      const viewerUpload = await clientViewerA.storage
+        .from("baby-private-media")
+        .upload(
+          `families/${famAId}/babies/${baby1Id}/events/${feedEventId}/${crypto.randomUUID()}.png`,
+          tinyPng,
+          { contentType: "image/png" },
+        );
+      expect(viewerUpload.error).not.toBeNull();
+
       // 7. Pai A revoga acesso da Babá A -> bloqueio imediato no banco E no Storage
       const revokeRes = await clientPaiA.rpc("revoke_family_member", {
         p_family_member_id: babaMemberId,
@@ -541,6 +608,6 @@ describe.skipIf(!shouldRun)(
         .eq("family_id", famAId);
       expect(auditCheck.error).toBeNull();
       expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(8);
-    }, 30_000);
+    }, 35_000);
   },
 );

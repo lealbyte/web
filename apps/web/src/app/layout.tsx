@@ -15,6 +15,15 @@ export const metadata: Metadata = {
   description:
     "Plataforma privada para registrar e compartilhar a rotina de bebês entre pais, babás e responsáveis autorizados.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/apple-touch-icon.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "BabyCare",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport: Viewport = {

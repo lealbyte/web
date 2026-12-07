@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -100,6 +100,35 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
           "SUPABASE_SERVICE_ROLE_KEY",
         );
         expect(content, `Segredo OAuth detectado em ${file}`).not.toContain(
+          "GOOGLE_CLIENT_SECRET",
+        );
+      }
+    }
+
+    // Auditoria adicional no bundle web compilado (.next/static) quando disponível após `pnpm build`
+    const builtStaticDir = join(REPO_ROOT, "apps/web/.next/static");
+    if (existsSync(builtStaticDir)) {
+      const scanBuiltJs = (dir: string): string[] => {
+        const out: string[] = [];
+        for (const entry of readdirSync(dir)) {
+          const full = join(dir, entry);
+          const stat = statSync(full);
+          if (stat.isDirectory()) {
+            out.push(...scanBuiltJs(full));
+          } else if (entry.endsWith(".js")) {
+            out.push(full);
+          }
+        }
+        return out;
+      };
+      const chunks = scanBuiltJs(builtStaticDir);
+      expect(chunks.length).toBeGreaterThan(0);
+      for (const chunk of chunks) {
+        const content = readFileSync(chunk, "utf8");
+        expect(content, `Segredo no bundle compilado ${chunk}`).not.toContain(
+          "SUPABASE_SERVICE_ROLE_KEY",
+        );
+        expect(content, `Segredo OAuth no bundle compilado ${chunk}`).not.toContain(
           "GOOGLE_CLIENT_SECRET",
         );
       }

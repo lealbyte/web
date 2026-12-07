@@ -76,6 +76,7 @@ export function NotificationsDrawer({
   );
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localSuccess, setLocalSuccess] = useState<string | null>(null);
 
   const unreadCount = notifications.filter((n) => n.read_at === null).length;
 
@@ -87,6 +88,8 @@ export function NotificationsDrawer({
 
   async function handleMarkRead(notificationId: string) {
     setBusyId(notificationId);
+    setLocalError(null);
+    setLocalSuccess(null);
     try {
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase
@@ -108,6 +111,7 @@ export function NotificationsDrawer({
   async function handleMarkAllRead() {
     setMarkingAll(true);
     setLocalError(null);
+    setLocalSuccess(null);
     try {
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase.rpc("mark_all_notifications_read", {
@@ -117,7 +121,9 @@ export function NotificationsDrawer({
         setLocalError(translateAuthError(error.message));
         return;
       }
-      onFeedback("success", "Todas as notificações foram marcadas como lidas.");
+      const msg = "Todas as notificações foram marcadas como lidas.";
+      setLocalSuccess(msg);
+      onFeedback("success", msg);
       router.refresh();
     } catch {
       setLocalError("Erro inesperado ao marcar notificações como lidas.");
@@ -129,6 +135,7 @@ export function NotificationsDrawer({
   async function handleSavePreferences(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLocalError(null);
+    setLocalSuccess(null);
 
     const parsed = updateNotificationPreferencesSchema.safeParse({
       familyId,
@@ -170,7 +177,9 @@ export function NotificationsDrawer({
         return;
       }
 
-      onFeedback("success", "Preferências de notificação salvas com sucesso.");
+      const msg = "Preferências de notificação salvas com sucesso.";
+      setLocalSuccess(msg);
+      onFeedback("success", msg);
       router.refresh();
     } catch {
       setLocalError("Erro inesperado ao salvar preferências.");
@@ -257,6 +266,15 @@ export function NotificationsDrawer({
             className="mx-5 mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
           >
             {localError}
+          </div>
+        )}
+
+        {localSuccess && (
+          <div
+            role="status"
+            className="mx-5 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-900"
+          >
+            {localSuccess}
           </div>
         )}
 

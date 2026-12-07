@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   FAMILY_ROLE_LABELS_PT_BR,
@@ -127,6 +127,89 @@ export function FamilyWorkspace({
     (n) => n.read_at === null,
   ).length;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [deviceTimezone, setDeviceTimezone] = useState<string | null>(null);
+  const [exportingLgpd, setExportingLgpd] = useState(false);
+
+  useEffect(() => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) setDeviceTimezone(tz);
+    } catch {
+      setDeviceTimezone(null);
+    }
+  }, []);
+
+  async function handleExportFamilyData() {
+    if (!activeMembership || !isAdmin) return;
+    setExportingLgpd(true);
+    setFeedback(null);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const famId = activeMembership.family.id;
+      const [babiesRes, eventsRes] = await Promise.all([
+        supabase
+          .from("babies")
+          .select(
+            "id, name, nickname, birth_date, sex, allergies, health_notes, notes, archived_at, created_at",
+          )
+          .eq("family_id", famId)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("baby_events")
+          .select(
+            "id, baby_id, event_type, occurred_at, ended_at, subtype, notes, status, created_at, sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood)",
+          )
+          .eq("family_id", famId)
+          .eq("status", "active")
+          .order("occurred_at", { ascending: false })
+          .limit(2000),
+      ]);
+
+      if (babiesRes.error || eventsRes.error) {
+        showError(
+          translateAuthError(
+            babiesRes.error?.message ??
+              eventsRes.error?.message ??
+              "Erro ao exportar dados.",
+          ),
+        );
+        return;
+      }
+
+      const payload = {
+        exported_at_utc: new Date().toISOString(),
+        disclaimer:
+          "Exportação de portabilidade LGPD do BabyCare. Registros informativos sem orientação ou diagnóstico médico.",
+        family: {
+          id: activeMembership.family.id,
+          name: activeMembership.family.name,
+          default_timezone: activeMembership.family.default_timezone,
+        },
+        babies: babiesRes.data ?? [],
+        events: eventsRes.data ?? [],
+      };
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `babycare-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      showSuccess(
+        "Cópia dos dados da família exportada com segurança em JSON (LGPD).",
+      );
+    } catch {
+      showError("Erro inesperado ao gerar a exportação de dados.");
+    } finally {
+      setExportingLgpd(false);
+    }
+  }
 
   const [activeNav, setActiveNav] = useState<
     "home" | "timeline" | "babies" | "family"
@@ -665,6 +748,19 @@ export function FamilyWorkspace({
             </button>
           </nav>
         </header>
+
+        {activeMembership &&
+          deviceTimezone &&
+          deviceTimezone !== displayTimezone && (
+            <div
+              role="note"
+              className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-950"
+            >
+              🕒 Seu aparelho está no fuso <strong>{deviceTimezone}</strong>. Os
+              horários da rotina estão sendo exibidos no fuso configurado da
+              família (<strong>{displayTimezone}</strong>).
+            </div>
+          )}
 
         {feedback && (
           <div
@@ -1408,8 +1504,9 @@ export function FamilyWorkspace({
               </section>
             )}
 
-            {/* Meu perfil */}
+            {/* Meu perfil e Privacidade LGPD */}
             {familySubTab === "profile" && (
+              <>
               <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
                 <h2 className="text-base font-extrabold text-[#1c2731]">
                   Meu perfil
@@ -1493,6 +1590,53 @@ export function FamilyWorkspace({
                   </button>
                 </form>
               </section>
+
+              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
+                <h2 className="text-base font-extrabold text-[#1c2731]">
+                  🔒 Privacidade e proteção infantil (LGPD)
+                </h2>
+                <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#5a6772]">
+                  <li>
+                    • <strong className="text-[#1c2731]">Isolamento por família:</strong>{" "}
+                    todas as tabelas usam Row Level Security (RLS) no banco de
+                    dados; participantes revogados perdem acesso imediatamente.
+                  </li>
+                  <li>
+                    • <strong className="text-[#1c2731]">Fotos privadas sem GPS/EXIF:</strong>{" "}
+                    metadados da câmera e localização são removidos antes do envio
+                    e as fotos usam links temporários que expiram em 5 minutos.
+                  </li>
+                  <li>
+                    • <strong className="text-[#1c2731]">Limite de uso:</strong>{" "}
+                    o BabyCare registra apenas informações inseridas pelos
+                    responsáveis e nunca realiza diagnósticos ou prescrições
+                    médicas.
+                  </li>
+                </ul>
+
+                {isAdmin && activeMembership && (
+                  <div className="mt-4 border-t border-[#e9e2d8] pt-4">
+                    <p className="text-xs font-semibold text-[#1c2731]">
+                      Portabilidade de dados (Art. 18 da LGPD)
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#5a6772]">
+                      Baixe uma cópia em JSON dos bebês e registros da família{" "}
+                      <strong>{activeMembership.family.name}</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={exportingLgpd}
+                      onClick={handleExportFamilyData}
+                      className="mt-3 cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-4 py-2 text-xs font-bold text-[#2e6f6d] transition hover:bg-[#e6f2f1] disabled:opacity-60"
+                    >
+                      {exportingLgpd
+                        ? "Gerando exportação..."
+                        : "Exportar dados da família (JSON)"}
+                    </button>
+                  </div>
+                )}
+              </section>
+              </>
             )}
           </div>
         )}
