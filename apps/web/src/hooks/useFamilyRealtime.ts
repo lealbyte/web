@@ -13,6 +13,7 @@ export type RealtimeStatus = "connecting" | "live" | "offline";
  */
 export function useFamilyRealtime(
   familyId: string | null,
+  userId?: string | null,
   onRemoteUpdate?: () => void,
 ): RealtimeStatus {
   const router = useRouter();
@@ -42,7 +43,7 @@ export function useFamilyRealtime(
       }, 350);
     };
 
-    const channel = supabase
+    let channel = supabase
       .channel(`babycare-family-${familyId}`)
       .on(
         "postgres_changes",
@@ -73,18 +74,32 @@ export function useFamilyRealtime(
           filter: `family_id=eq.${familyId}`,
         },
         triggerRefresh,
-      )
-      .subscribe((channelStatus) => {
-        if (channelStatus === "SUBSCRIBED") {
-          setStatus("live");
-        } else if (
-          channelStatus === "CHANNEL_ERROR" ||
-          channelStatus === "TIMED_OUT" ||
-          channelStatus === "CLOSED"
-        ) {
-          setStatus("offline");
-        }
-      });
+      );
+
+    if (userId) {
+      channel = channel.on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `recipient_user_id=eq.${userId}`,
+        },
+        triggerRefresh,
+      );
+    }
+
+    channel.subscribe((channelStatus) => {
+      if (channelStatus === "SUBSCRIBED") {
+        setStatus("live");
+      } else if (
+        channelStatus === "CHANNEL_ERROR" ||
+        channelStatus === "TIMED_OUT" ||
+        channelStatus === "CLOSED"
+      ) {
+        setStatus("offline");
+      }
+    });
 
     return () => {
       if (timerRef.current) {
@@ -92,7 +107,7 @@ export function useFamilyRealtime(
       }
       void supabase.removeChannel(channel);
     };
-  }, [familyId, router]);
+  }, [familyId, userId, router]);
 
   return status;
 }

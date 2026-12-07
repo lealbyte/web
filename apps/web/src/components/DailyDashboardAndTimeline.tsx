@@ -36,6 +36,7 @@ import {
   ORDERED_EVENT_TYPES,
 } from "@/components/categoryMeta";
 import { QuickEventSheet } from "@/components/QuickEventSheet";
+import { ShiftHandoffCard } from "@/components/ShiftHandoffCard";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -670,6 +671,17 @@ export function DailyDashboardAndTimeline({
             })}
           </div>
         </section>
+      )}
+
+      {/* PASSAGEM DE TURNO / RESUMO DIÁRIO (modo Diário) */}
+      {mode === "timeline" && (
+        <ShiftHandoffCard
+          babyName={selectedBaby.name}
+          dateKey={selectedDateKey}
+          timeZone={timeZone}
+          events={events}
+          onFeedback={onFeedback}
+        />
       )}
 
       {/* LINHA DO TEMPO DIÁRIA */}

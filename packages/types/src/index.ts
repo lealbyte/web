@@ -367,6 +367,40 @@ export interface AuditLogRecord {
   created_at: string;
 }
 
+export const DEFAULT_ENABLED_NOTIFICATION_CATEGORIES: EventType[] = [
+  "sleep",
+  "feeding",
+  "diaper",
+  "bath",
+  "medication",
+  "activity",
+  "health_note",
+];
+
+export interface NotificationRecord {
+  id: string;
+  family_id: string;
+  recipient_user_id: string;
+  event_id: string | null;
+  title: string;
+  body: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationPreferencesRecord {
+  id?: string;
+  family_id: string;
+  user_id: string;
+  enabled_categories: EventType[];
+  daily_summary_enabled: boolean;
+  daily_summary_hour: number;
+  hide_sensitive_preview: boolean;
+  quiet_hours_enabled: boolean;
+  quiet_start_hour: number;
+  quiet_end_hour: number;
+}
+
 export interface SupabaseConfigStatus {
   configured: boolean;
   missingVars: string[];

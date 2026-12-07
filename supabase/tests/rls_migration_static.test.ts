@@ -76,6 +76,8 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_medication_event");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_health_note_event");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.soft_delete_event_photo");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.dispatch_event_notifications");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.mark_all_notifications_read");
     expect(sql).toContain("supabase_realtime");
     expect(sql).toContain("event_type NOT IN ('health_note', 'medication')");
     expect(sql).toContain("SECURITY INVOKER");

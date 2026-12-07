@@ -335,6 +335,39 @@ export const sleepWindowSchema = z
     },
   );
 
+export const eventTypeSchema = z.enum([
+  "sleep",
+  "feeding",
+  "diaper",
+  "bath",
+  "medication",
+  "activity",
+  "health_note",
+]);
+
+export const updateNotificationPreferencesSchema = z.object({
+  familyId: uuidSchema,
+  enabledCategories: z.array(eventTypeSchema).max(7),
+  dailySummaryEnabled: z.boolean(),
+  dailySummaryHour: z
+    .number()
+    .int()
+    .min(0, "Hora deve estar entre 0 e 23.")
+    .max(23, "Hora deve estar entre 0 e 23."),
+  hideSensitivePreview: z.boolean(),
+  quietHoursEnabled: z.boolean(),
+  quietStartHour: z
+    .number()
+    .int()
+    .min(0, "Hora deve estar entre 0 e 23.")
+    .max(23, "Hora deve estar entre 0 e 23."),
+  quietEndHour: z
+    .number()
+    .int()
+    .min(0, "Hora deve estar entre 0 e 23.")
+    .max(23, "Hora deve estar entre 0 e 23."),
+});
+
 export const publicSupabaseEnvSchema = z.object({
   url: z.string().url("URL do Supabase inválida."),
   anonKey: z.string().min(20, "Chave pública (anon key) do Supabase inválida."),

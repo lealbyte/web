@@ -435,6 +435,80 @@ describe.skipIf(!shouldRun)(
       });
       expect(softDeletePhoto.error).toBeNull();
 
+      // 6.4 Etapa 4B — Notificações automáticas aos pais, preferências, isolamento entre famílias e marcação em lote
+      const paiANotifsBefore = await clientPaiA
+        .from("notifications")
+        .select("id, title, body, read_at, event_id")
+        .eq("family_id", famAId)
+        .eq("recipient_user_id", paiAId);
+      expect(paiANotifsBefore.error).toBeNull();
+      // Babá A registrou sono, acordou, alimentação, fralda e banho -> Pai A recebeu notificações automáticas
+      expect((paiANotifsBefore.data ?? []).length).toBeGreaterThanOrEqual(4);
+
+      // Babá A NÃO notifica a si mesma nem recebe notificações de eventos sem preferência configurada
+      const babaNotifsBefore = await clientBabaA
+        .from("notifications")
+        .select("id")
+        .eq("family_id", famAId);
+      expect(babaNotifsBefore.error).toBeNull();
+      expect(babaNotifsBefore.data).toEqual([]);
+
+      // TESTE NEGATIVO: Pai B (Família B) NÃO recebe nem consegue ler notificações da Família A
+      const paiBLeakNotifs = await clientPaiB
+        .from("notifications")
+        .select("id")
+        .eq("family_id", famAId);
+      expect(paiBLeakNotifs.error).toBeNull();
+      expect(paiBLeakNotifs.data).toEqual([]);
+
+      // Pai A desativa categoria 'diaper' nas preferências -> nova fralda da Babá A NÃO gera alerta
+      const prefUpsert = await clientPaiA.from("notification_preferences").upsert(
+        {
+          family_id: famAId,
+          user_id: paiAId,
+          enabled_categories: ["sleep", "feeding", "bath", "medication", "activity", "health_note"],
+          daily_summary_enabled: true,
+          daily_summary_hour: 20,
+          hide_sensitive_preview: true,
+          quiet_hours_enabled: false,
+          quiet_start_hour: 22,
+          quiet_end_hour: 7,
+        },
+        { onConflict: "family_id,user_id" },
+      );
+      expect(prefUpsert.error).toBeNull();
+
+      const countBeforeMutedDiaper = (paiANotifsBefore.data ?? []).length;
+      const mutedDiaper = await clientBabaA.rpc("record_diaper_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T13:00:00Z",
+        p_diaper_kind: "wet",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(mutedDiaper.error).toBeNull();
+
+      const paiANotifsAfterMuted = await clientPaiA
+        .from("notifications")
+        .select("id")
+        .eq("family_id", famAId)
+        .eq("recipient_user_id", paiAId);
+      expect((paiANotifsAfterMuted.data ?? []).length).toBe(countBeforeMutedDiaper);
+
+      // Pai A marca todas as notificações como lidas via RPC SECURITY INVOKER
+      const markReadRes = await clientPaiA.rpc("mark_all_notifications_read", {
+        p_family_id: famAId,
+      });
+      expect(markReadRes.error).toBeNull();
+      expect(markReadRes.data).toBeGreaterThanOrEqual(4);
+
+      const unreadAfterMark = await clientPaiA
+        .from("notifications")
+        .select("id")
+        .eq("family_id", famAId)
+        .is("read_at", null);
+      expect(unreadAfterMark.data).toEqual([]);
+
       // 7. Pai A revoga acesso da Babá A -> bloqueio imediato no banco E no Storage
       const revokeRes = await clientPaiA.rpc("revoke_family_member", {
         p_family_member_id: babaMemberId,

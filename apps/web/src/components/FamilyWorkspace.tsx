@@ -14,6 +14,8 @@ import {
   type FamilyRecord,
   type FamilyRole,
   type MemberBabyAccessRecord,
+  type NotificationPreferencesRecord,
+  type NotificationRecord,
   type ProfileRecord,
   type TimelineEventRecord,
 } from "@babycare/types";
@@ -27,6 +29,7 @@ import {
 import { formatDateTimeBR } from "@babycare/domain";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
+import { NotificationsDrawer } from "@/components/NotificationsDrawer";
 import { useFamilyRealtime } from "@/hooks/useFamilyRealtime";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
@@ -52,6 +55,8 @@ interface FamilyWorkspaceProps {
   members: FamilyMemberRecord[];
   invitations: FamilyInvitationRecord[];
   auditLogs: AuditLogRecord[];
+  notifications: NotificationRecord[];
+  notificationPreferences: NotificationPreferencesRecord | null;
 }
 
 const PERMISSION_LABELS: Array<{ key: keyof FamilyPermissions; label: string }> = [
@@ -91,6 +96,8 @@ export function FamilyWorkspace({
   members,
   invitations,
   auditLogs,
+  notifications,
+  notificationPreferences,
 }: FamilyWorkspaceProps) {
   const router = useRouter();
   const activeMembership =
@@ -111,7 +118,15 @@ export function FamilyWorkspace({
     profile.preferred_timezone ??
     DEFAULT_FAMILY_TIMEZONE;
 
-  const realtimeStatus = useFamilyRealtime(activeMembership?.family.id ?? null);
+  const realtimeStatus = useFamilyRealtime(
+    activeMembership?.family.id ?? null,
+    userId,
+  );
+
+  const unreadNotificationsCount = notifications.filter(
+    (n) => n.read_at === null,
+  ).length;
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const [activeNav, setActiveNav] = useState<
     "home" | "timeline" | "babies" | "family"
@@ -573,6 +588,28 @@ export function FamilyWorkspace({
             </div>
 
             <div className="flex items-center gap-2">
+              {activeMembership && (
+                <button
+                  type="button"
+                  aria-label={
+                    unreadNotificationsCount > 0
+                      ? `Notificações (${unreadNotificationsCount} não lidas)`
+                      : "Notificações"
+                  }
+                  onClick={() => setNotificationsOpen(true)}
+                  className="relative inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-2.5 py-1.5 text-xs font-semibold text-[#1c2731] transition hover:bg-[#f1ebe2]"
+                >
+                  <span aria-hidden="true">🔔</span>
+                  <span className="hidden sm:inline">Alertas</span>
+                  {unreadNotificationsCount > 0 && (
+                    <span className="inline-flex min-w-4.5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.25 text-[10px] font-extrabold text-white">
+                      {unreadNotificationsCount > 99
+                        ? "99+"
+                        : unreadNotificationsCount}
+                    </span>
+                  )}
+                </button>
+              )}
               <span className="hidden text-xs text-[#5a6772] sm:inline">
                 {profile.full_name || userEmail}
               </span>
@@ -1498,6 +1535,20 @@ export function FamilyWorkspace({
           );
         })}
       </nav>
+
+      {notificationsOpen && activeMembership && (
+        <NotificationsDrawer
+          familyId={activeMembership.family.id}
+          familyName={activeMembership.family.name}
+          userId={userId}
+          isAdmin={isAdmin}
+          timeZone={displayTimezone}
+          notifications={notifications}
+          preferences={notificationPreferences}
+          onClose={() => setNotificationsOpen(false)}
+          onFeedback={handleFeedback}
+        />
+      )}
     </div>
   );
 }

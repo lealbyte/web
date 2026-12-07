@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { TimelineEventRecord } from "@babycare/types";
 import {
   aggregateFeedingByUnit,
   buildPrivateBabyAvatarPath,
   buildPrivateEventPhotoPath,
+  buildShiftHandoffSummary,
   calculateCompletedSleepSeconds,
   formatBabyAgePtBr,
   formatDateTimeBR,
   formatDurationPtBr,
   formatIsoDateBR,
+  formatShiftHandoffText,
   formatTimeBR,
   getInitials,
   getLocalDateKey,
@@ -114,5 +117,114 @@ describe("@babycare/domain", () => {
     expect(avatarPath).toBe(
       "families/fam-1/babies/baby-1/avatar/avatar-1.webp",
     );
+  });
+
+  it("gera resumo de passagem de turno sem misturar unidades e sem diagnóstico médico", () => {
+    const sampleEvents: TimelineEventRecord[] = [
+      {
+        id: "e1",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "sleep",
+        occurred_at: "2026-12-06T16:00:00Z",
+        ended_at: "2026-12-06T17:30:00Z",
+        created_at: "2026-12-06T16:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        notes: "Dormiu bem no berço",
+        sleep: {
+          started_at: "2026-12-06T16:00:00Z",
+          ended_at: "2026-12-06T17:30:00Z",
+          sleep_type: "nap",
+          location: "Berço",
+          duration_seconds: 5400,
+        },
+      },
+      {
+        id: "e2",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "feeding",
+        occurred_at: "2026-12-06T15:00:00Z",
+        ended_at: null,
+        created_at: "2026-12-06T15:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        notes: null,
+        feeding: {
+          feeding_type: "bottle_formula",
+          amount: 180,
+          unit: "ml",
+          breast_side: null,
+          left_duration_sec: null,
+          right_duration_sec: null,
+          acceptance: "good",
+          food_description: null,
+        },
+      },
+      {
+        id: "e3",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "feeding",
+        occurred_at: "2026-12-06T18:00:00Z",
+        ended_at: null,
+        created_at: "2026-12-06T18:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        notes: "Aceitou toda a frutinha",
+        feeding: {
+          feeding_type: "fruit",
+          amount: 120,
+          unit: "g",
+          breast_side: null,
+          left_duration_sec: null,
+          right_duration_sec: null,
+          acceptance: "good",
+          food_description: "Banana amassada",
+        },
+      },
+      {
+        id: "e4",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "diaper",
+        occurred_at: "2026-12-06T18:30:00Z",
+        ended_at: null,
+        created_at: "2026-12-06T18:30:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        notes: null,
+        diaper: {
+          diaper_kind: "wet",
+          consistency: null,
+          color: null,
+          rash_observed: false,
+        },
+      },
+    ];
+
+    const summary = buildShiftHandoffSummary({
+      babyName: "Sol",
+      dateKey: "2026-12-06",
+      timeZone: "America/Sao_Paulo",
+      events: sampleEvents,
+    });
+
+    expect(summary.totalEvents).toBe(4);
+    expect(summary.completedSleepLabel).toBe("1h 30min");
+    expect(summary.feedingTotalsByUnit).toEqual({ ml: 180, g: 120 });
+    expect(summary.feedingTotalsLabel).toBe("120 g · 180 ml");
+    expect(summary.diaperCount).toBe(1);
+    expect(summary.contributors).toEqual(["Babá (Ana)"]);
+
+    const text = formatShiftHandoffText(summary);
+    expect(text).toContain("Passagem de turno — Sol (06/12/2026)");
+    expect(text).toContain("Sono concluído: 1h 30min");
+    expect(text).toContain("sem orientação ou diagnóstico médico");
   });
 });

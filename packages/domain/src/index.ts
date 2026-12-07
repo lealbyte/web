@@ -1,4 +1,10 @@
-import type { FeedingUnit } from "@babycare/types";
+import {
+  DIAPER_KIND_LABELS_PT_BR,
+  FEEDING_TYPE_LABELS_PT_BR,
+  FEEDING_UNIT_LABELS_PT_BR,
+  type FeedingUnit,
+  type TimelineEventRecord,
+} from "@babycare/types";
 
 export const DEFAULT_TIMEZONE = "America/Sao_Paulo";
 
@@ -316,4 +322,201 @@ export function buildPrivateBabyAvatarPath(params: {
   extension: "webp" | "jpg" | "png";
 }): string {
   return `families/${params.familyId}/babies/${params.babyId}/avatar/${params.photoId}.${params.extension}`;
+}
+
+export interface ShiftHandoffSummary {
+  babyName: string;
+  dateKey: string;
+  formattedDateBr: string;
+  timeZone: string;
+  totalEvents: number;
+  activeSleepSummary: string | null;
+  completedSleepCount: number;
+  completedSleepSeconds: number;
+  completedSleepLabel: string;
+  feedingCount: number;
+  feedingTotalsByUnit: Partial<Record<FeedingUnit, number>>;
+  feedingTotalsLabel: string;
+  lastFeedingLabel: string | null;
+  diaperCount: number;
+  lastDiaperLabel: string | null;
+  bathCount: number;
+  medications: string[];
+  recentNotes: string[];
+  contributors: string[];
+}
+
+/**
+ * Monta o resumo estruturado de passagem de turno (diário) para um bebê em uma data local.
+ * Nunca mistura unidades incompatíveis (ml, g, oz, porções) e nunca gera diagnóstico médico.
+ */
+export function buildShiftHandoffSummary(params: {
+  babyName: string;
+  dateKey: string;
+  timeZone?: string;
+  events: TimelineEventRecord[];
+}): ShiftHandoffSummary {
+  const timeZone = params.timeZone ?? DEFAULT_TIMEZONE;
+  const dayEvents = params.events
+    .filter((ev) => getLocalDateKey(ev.occurred_at, timeZone) === params.dateKey)
+    .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+
+  const activeSleep =
+    params.events.find(
+      (ev) => ev.event_type === "sleep" && ev.ended_at === null,
+    ) ?? null;
+
+  const completedSleeps = dayEvents.filter(
+    (ev) => ev.event_type === "sleep" && ev.ended_at !== null,
+  );
+  const completedSleepSeconds = sumCompletedSleepSeconds(
+    completedSleeps.map((s) => ({
+      startedAt: s.occurred_at,
+      endedAt: s.ended_at,
+    })),
+  );
+
+  const feedings = dayEvents.filter((ev) => ev.event_type === "feeding");
+  const feedingTotalsByUnit = aggregateFeedingByUnit(
+    feedings.map((f) => ({
+      amount: f.feeding?.amount,
+      unit: f.feeding?.unit,
+    })),
+  );
+  const feedingTotalsLabel = (
+    Object.entries(feedingTotalsByUnit) as Array<[FeedingUnit, number]>
+  )
+    .map(([unit, value]) => `${value} ${FEEDING_UNIT_LABELS_PT_BR[unit]}`)
+    .join(" · ");
+
+  const lastFeeding = feedings[0] ?? null;
+  const lastFeedingLabel = lastFeeding
+    ? `${formatTimeBR(lastFeeding.occurred_at, timeZone)} · ${
+        lastFeeding.feeding
+          ? FEEDING_TYPE_LABELS_PT_BR[lastFeeding.feeding.feeding_type]
+          : "Alimentação"
+      }${
+        lastFeeding.feeding?.amount !== null &&
+        lastFeeding.feeding?.amount !== undefined &&
+        lastFeeding.feeding?.unit
+          ? ` (${lastFeeding.feeding.amount} ${FEEDING_UNIT_LABELS_PT_BR[lastFeeding.feeding.unit]})`
+          : ""
+      }`
+    : null;
+
+  const diapers = dayEvents.filter((ev) => ev.event_type === "diaper");
+  const lastDiaper = diapers[0] ?? null;
+  const lastDiaperLabel = lastDiaper
+    ? `${formatTimeBR(lastDiaper.occurred_at, timeZone)} · ${
+        lastDiaper.diaper
+          ? DIAPER_KIND_LABELS_PT_BR[lastDiaper.diaper.diaper_kind]
+          : "Fralda"
+      }`
+    : null;
+
+  const bathCount = dayEvents.filter((ev) => ev.event_type === "bath").length;
+
+  const medications = dayEvents
+    .filter((ev) => ev.event_type === "medication")
+    .map((ev) => {
+      const m = ev.medication;
+      const dose =
+        m?.dose_value !== null && m?.dose_value !== undefined
+          ? ` (${m.dose_value}${m.dose_unit ? ` ${m.dose_unit}` : ""})`
+          : "";
+      return `${formatTimeBR(ev.occurred_at, timeZone)} · ${m?.medication_name ?? "Medicamento"}${dose}`;
+    });
+
+  const recentNotes = dayEvents
+    .filter((ev) => Boolean(ev.notes && ev.notes.trim().length > 0))
+    .slice(0, 4)
+    .map((ev) => {
+      const author = ev.author_relationship
+        ? `${ev.author_relationship} (${ev.author_name})`
+        : ev.author_name;
+      return `${formatTimeBR(ev.occurred_at, timeZone)} · ${author}: ${ev.notes!.trim()}`;
+    });
+
+  const contributorSet = new Set<string>();
+  for (const ev of dayEvents) {
+    contributorSet.add(
+      ev.author_relationship
+        ? `${ev.author_relationship} (${ev.author_name})`
+        : ev.author_name,
+    );
+  }
+
+  return {
+    babyName: params.babyName,
+    dateKey: params.dateKey,
+    formattedDateBr: formatIsoDateBR(params.dateKey),
+    timeZone,
+    totalEvents: dayEvents.length,
+    activeSleepSummary: activeSleep
+      ? `Dormindo desde ${formatTimeBR(activeSleep.occurred_at, timeZone)}`
+      : null,
+    completedSleepCount: completedSleeps.length,
+    completedSleepSeconds,
+    completedSleepLabel:
+      completedSleepSeconds > 0
+        ? formatDurationPtBr(completedSleepSeconds)
+        : "0min",
+    feedingCount: feedings.length,
+    feedingTotalsByUnit,
+    feedingTotalsLabel,
+    lastFeedingLabel,
+    diaperCount: diapers.length,
+    lastDiaperLabel,
+    bathCount,
+    medications,
+    recentNotes,
+    contributors: [...contributorSet],
+  };
+}
+
+/**
+ * Formata o resumo de passagem de turno em texto limpo (pt-BR) pronto para copiar.
+ */
+export function formatShiftHandoffText(summary: ShiftHandoffSummary): string {
+  const lines: string[] = [
+    `Passagem de turno — ${summary.babyName} (${summary.formattedDateBr})`,
+    `Total de registros no dia: ${summary.totalEvents}`,
+  ];
+
+  if (summary.activeSleepSummary) {
+    lines.push(`Sono em andamento: ${summary.activeSleepSummary}`);
+  }
+  lines.push(
+    `Sono concluído: ${summary.completedSleepLabel} (${summary.completedSleepCount} período(s))`,
+  );
+  lines.push(
+    `Alimentação: ${summary.feedingCount} registro(s)${
+      summary.feedingTotalsLabel ? ` · ${summary.feedingTotalsLabel}` : ""
+    }${summary.lastFeedingLabel ? ` · Última: ${summary.lastFeedingLabel}` : ""}`,
+  );
+  lines.push(
+    `Fraldas: ${summary.diaperCount} troca(s)${
+      summary.lastDiaperLabel ? ` · Última: ${summary.lastDiaperLabel}` : ""
+    }`,
+  );
+  if (summary.bathCount > 0) {
+    lines.push(`Banhos: ${summary.bathCount}`);
+  }
+  if (summary.medications.length > 0) {
+    lines.push(`Medicamentos registrados: ${summary.medications.join(" | ")}`);
+  }
+  if (summary.recentNotes.length > 0) {
+    lines.push("Observações do turno:");
+    for (const note of summary.recentNotes) {
+      lines.push(`- ${note}`);
+    }
+  }
+  if (summary.contributors.length > 0) {
+    lines.push(`Registrado por: ${summary.contributors.join(", ")}`);
+  }
+  lines.push(
+    "Registro informativo do BabyCare (sem orientação ou diagnóstico médico).",
+  );
+
+  return lines.join("\n");
 }

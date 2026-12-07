@@ -15,6 +15,8 @@ import {
   type HealthNoteDetailView,
   type MedicationDetailView,
   type MemberBabyAccessRecord,
+  type NotificationPreferencesRecord,
+  type NotificationRecord,
   type ProfileRecord,
   type SleepDetailView,
   type TimelineEventRecord,
@@ -119,6 +121,8 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   let members: FamilyMemberRecord[] = [];
   let invitations: FamilyInvitationRecord[] = [];
   let auditLogs: AuditLogRecord[] = [];
+  let notifications: NotificationRecord[] = [];
+  let notificationPreferences: NotificationPreferencesRecord | null = null;
 
   if (selectedMembership) {
     const famId = selectedMembership.family.id;
@@ -281,6 +285,30 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       }));
     }
 
+    const [notifRes, notifPrefsRes] = await Promise.all([
+      supabase
+        .from("notifications")
+        .select(
+          "id, family_id, recipient_user_id, event_id, title, body, read_at, created_at",
+        )
+        .eq("family_id", famId)
+        .eq("recipient_user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(30),
+      supabase
+        .from("notification_preferences")
+        .select(
+          "id, family_id, user_id, enabled_categories, daily_summary_enabled, daily_summary_hour, hide_sensitive_preview, quiet_hours_enabled, quiet_start_hour, quiet_end_hour",
+        )
+        .eq("family_id", famId)
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
+
+    notifications = (notifRes.data as NotificationRecord[] | null) ?? [];
+    notificationPreferences =
+      (notifPrefsRes.data as NotificationPreferencesRecord | null) ?? null;
+
     if (selectedMembership.role === "admin") {
       const [invResult, auditResult] = await Promise.all([
         supabase
@@ -320,6 +348,8 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       members={members}
       invitations={invitations}
       auditLogs={auditLogs}
+      notifications={notifications}
+      notificationPreferences={notificationPreferences}
     />
   );
 }

@@ -14,6 +14,7 @@ import {
   recordSleepSchema,
   signUpSchema,
   sleepWindowSchema,
+  updateNotificationPreferencesSchema,
 } from "./index";
 
 describe("@babycare/validation", () => {
@@ -227,5 +228,33 @@ describe("@babycare/validation", () => {
         subtype: "banheira",
       }).success,
     ).toBe(true);
+  });
+
+  it("valida preferências de notificação e rejeita horários inválidos", () => {
+    expect(
+      updateNotificationPreferencesSchema.safeParse({
+        familyId: "11111111-1111-4111-8111-111111111111",
+        enabledCategories: ["sleep", "feeding", "medication"],
+        dailySummaryEnabled: true,
+        dailySummaryHour: 20,
+        hideSensitivePreview: true,
+        quietHoursEnabled: true,
+        quietStartHour: 22,
+        quietEndHour: 7,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateNotificationPreferencesSchema.safeParse({
+        familyId: "11111111-1111-4111-8111-111111111111",
+        enabledCategories: ["sleep"],
+        dailySummaryEnabled: true,
+        dailySummaryHour: 25,
+        hideSensitivePreview: true,
+        quietHoursEnabled: false,
+        quietStartHour: 22,
+        quietEndHour: 7,
+      }).success,
+    ).toBe(false);
   });
 });
