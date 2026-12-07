@@ -1783,6 +1783,13 @@ export function FamilyWorkspace({
           category={quickSheetCategory}
           timeZone={displayTimezone}
           activeSleep={activeSleep}
+          todaySleepEvents={[
+            ...(activeSleep &&
+            !reportTodayEvents.some((ev) => ev.id === activeSleep.id)
+              ? [activeSleep]
+              : []),
+            ...reportTodayEvents.filter((ev) => ev.event_type === "sleep"),
+          ]}
           onClose={() => setQuickSheetCategory(null)}
           onFeedback={handleFeedback}
         />

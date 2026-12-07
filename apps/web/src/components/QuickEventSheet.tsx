@@ -1,17 +1,12 @@
 "use client";
 
+import { CheckCircle2, Clock, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   ACTIVITY_SUBTYPE_OPTIONS_PT_BR,
   BABY_MOOD_LABELS_PT_BR,
   BATH_SUBTYPE_OPTIONS_PT_BR,
-  BREAST_SIDE_LABELS_PT_BR,
-  DIAPER_KIND_LABELS_PT_BR,
-  FEEDING_ACCEPTANCE_LABELS_PT_BR,
-  FEEDING_TYPE_LABELS_PT_BR,
-  FEEDING_UNIT_LABELS_PT_BR,
-  STOOL_CONSISTENCY_OPTIONS_PT_BR,
   type BabyMood,
   type BabyRecord,
   type BreastSide,
@@ -37,8 +32,18 @@ import {
   getLocalDateKey,
   localDateTimeToUtcIso,
 } from "@babycare/domain";
-import { EVENT_CATEGORY_META } from "@/components/categoryMeta";
-import { CategoryIcon } from "@/components/ui";
+import { CATEGORY_TOKENS } from "@/design-system/tokens";
+import { DiaperFormSection } from "@/components/forms/DiaperFormSection";
+import { FeedingFormSection } from "@/components/forms/FeedingFormSection";
+import {
+  ActiveSleepSection,
+  SleepFormSection,
+} from "@/components/forms/SleepFormSection";
+import {
+  CategoryIcon,
+  FORM_INPUT_CLASS,
+  PhotoUploader,
+} from "@/components/ui";
 import {
   PRIVATE_MEDIA_BUCKET,
   preparePrivateImageForUpload,
@@ -54,6 +59,7 @@ interface QuickEventSheetProps {
   category: EventType;
   timeZone: string;
   activeSleep: TimelineEventRecord | null;
+  todaySleepEvents?: TimelineEventRecord[];
   onClose: () => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
@@ -73,11 +79,12 @@ export function QuickEventSheet({
   category,
   timeZone,
   activeSleep,
+  todaySleepEvents = [],
   onClose,
   onFeedback,
 }: QuickEventSheetProps) {
   const router = useRouter();
-  const meta = EVENT_CATEGORY_META[category];
+  const token = CATEGORY_TOKENS[category];
 
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -470,7 +477,7 @@ export function QuickEventSheet({
       }
 
       await uploadAttachedPhotoIfAny(createdEventId);
-      onFeedback("success", `${meta.label} salvo(a) na linha do tempo!`);
+      onFeedback("success", `${token.label} salvo(a) na linha do tempo!`);
       onClose();
       router.refresh();
     } catch (err) {
@@ -484,421 +491,159 @@ export function QuickEventSheet({
     }
   }
 
+  const submitLabel =
+    category === "sleep"
+      ? sleepMode === "now"
+        ? "Começar sono agora"
+        : "Salvar sono"
+      : category === "feeding"
+        ? "Salvar registro"
+        : category === "diaper"
+          ? "Salvar troca de fralda"
+          : `Salvar ${token.label}`;
+
+  const submitButtonClass =
+    category === "feeding"
+      ? "bg-[#10B981] hover:bg-[#059669]"
+      : "bg-[#7C3AED] hover:bg-[#6D28D9]";
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-sheet-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-2 sm:items-center sm:p-4"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#172554]/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-xl sm:p-6">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[28px] border border-[#E2E8F0] bg-white p-5 shadow-2xl sm:rounded-[28px] sm:p-6"
+      >
+        {/* Cabeçalho do formulário Colorido Premium */}
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <span
-              className={`flex h-10 w-10 items-center justify-center rounded-2xl ${meta.badgeBgClass} ${meta.badgeTextClass}`}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${token.iconBgClass} ${token.iconColorClass}`}
             >
               <CategoryIcon type={category} className="h-5 w-5" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2
                 id="quick-sheet-title"
-                className="text-base font-bold text-[#1c2731]"
+                className="truncate text-lg font-extrabold tracking-tight text-[#172554]"
               >
-                Registrar {meta.label}
+                {category === "sleep"
+                  ? "Sono"
+                  : category === "feeding"
+                    ? "Alimentação"
+                    : category === "diaper"
+                      ? "Fralda"
+                      : `Registrar ${token.label}`}
               </h2>
-              <p className="text-xs text-[#5a6772]">
-                Bebê: <strong className="text-[#1c2731]">{baby.name}</strong>
+              <p className="truncate text-xs font-medium text-[#64748B]">
+                Bebê:{" "}
+                <strong className="text-[#7C3AED]">
+                  {baby.nickname || baby.name}
+                </strong>
               </p>
             </div>
           </div>
 
           <button
             type="button"
+            aria-label="Fechar formulário"
             onClick={onClose}
-            className="cursor-pointer rounded-full border border-[#e9e2d8] bg-[#faf7f2] px-3 py-1.5 text-xs font-semibold text-[#1c2731] hover:bg-[#f1ebe2]"
+            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] transition hover:bg-[#F1F5F9] hover:text-[#172554]"
           >
-            Fechar
+            <X aria-hidden="true" className="h-5 w-5" />
           </button>
         </div>
 
         {localError && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
+            className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-800"
           >
             {localError}
           </div>
         )}
 
-        {/* Caso especial: sono já em andamento */}
+        {/* Tela 08 (Modo Finalizar): sono já em andamento */}
         {category === "sleep" && activeSleep ? (
-          <div className="mt-5 space-y-4">
-            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-indigo-950">
-              <p className="font-bold">Sono em andamento</p>
-              <p className="mt-1">
-                Iniciado às{" "}
-                <strong>{formatTimeBR(activeSleep.occurred_at, timeZone)}</strong>{" "}
-                por {activeSleep.author_name}. Encerre este sono antes de iniciar
-                outro.
-              </p>
-            </div>
-            <div>
-              <label
-                htmlFor="sheet-wake-notes"
-                className="block text-xs font-semibold text-[#1c2731]"
-              >
-                Observação ao acordar (opcional)
-              </label>
-              <input
-                id="sheet-wake-notes"
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex.: Acordou bem disposto(a)"
-                className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
-              />
-            </div>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleFinishActiveSleep}
-              className="w-full cursor-pointer rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {saving ? "Encerrando..." : "Acordou — Encerrar sono agora"}
-            </button>
-          </div>
+          <ActiveSleepSection
+            babyName={baby.nickname || baby.name}
+            activeSleep={activeSleep}
+            todaySleepEvents={todaySleepEvents}
+            timeZone={timeZone}
+            notes={notes}
+            saving={saving}
+            onNotesChange={setNotes}
+            onFinishSleep={handleFinishActiveSleep}
+          />
         ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {/* SONO */}
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            {/* TELA 08 — SONO (Iniciar agora / Registro manual) */}
             {category === "sleep" && (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSleepMode("now")}
-                    className={`cursor-pointer rounded-2xl border px-3 py-2.5 text-xs font-bold transition ${
-                      sleepMode === "now"
-                        ? "border-[#2e6f6d] bg-[#e6f2f1] text-[#2e6f6d]"
-                        : "border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
-                    }`}
-                  >
-                    Começou agora
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSleepMode("retro")}
-                    className={`cursor-pointer rounded-2xl border px-3 py-2.5 text-xs font-bold transition ${
-                      sleepMode === "retro"
-                        ? "border-[#2e6f6d] bg-[#e6f2f1] text-[#2e6f6d]"
-                        : "border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
-                    }`}
-                  >
-                    Já concluído
-                  </button>
-                </div>
-
-                {sleepMode === "retro" && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1c2731]">
-                        Início *
-                      </label>
-                      <input
-                        type="datetime-local"
-                        required
-                        value={sleepStartLocal}
-                        onChange={(e) => setSleepStartLocal(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1c2731]">
-                        Término *
-                      </label>
-                      <input
-                        type="datetime-local"
-                        required
-                        value={sleepEndLocal}
-                        onChange={(e) => setSleepEndLocal(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2 text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
-                      Tipo de sono
-                    </label>
-                    <select
-                      value={sleepType}
-                      onChange={(e) => setSleepType(e.target.value as SleepType)}
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
-                    >
-                      <option value="nap">Soneca</option>
-                      <option value="night">Sono noturno</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
-                      Local (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={sleepLocation}
-                      onChange={(e) => setSleepLocation(e.target.value)}
-                      placeholder="Berço, carrinho, colo..."
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
-                    />
-                  </div>
-                </div>
-              </>
+              <SleepFormSection
+                sleepMode={sleepMode}
+                sleepType={sleepType}
+                sleepLocation={sleepLocation}
+                sleepStartLocal={sleepStartLocal}
+                sleepEndLocal={sleepEndLocal}
+                timeZone={timeZone}
+                todaySleepEvents={todaySleepEvents}
+                onSleepModeChange={setSleepMode}
+                onSleepTypeChange={setSleepType}
+                onSleepLocationChange={setSleepLocation}
+                onSleepStartLocalChange={setSleepStartLocal}
+                onSleepEndLocalChange={setSleepEndLocal}
+              />
             )}
 
-            {/* HORÁRIO PARA OS DEMAIS EVENTOS */}
-            {category !== "sleep" && (
-              <div>
-                <label className="block text-xs font-semibold text-[#1c2731]">
-                  Data e horário da ocorrência
-                </label>
-                <input
-                  type="datetime-local"
-                  required
-                  value={occurredAtLocal}
-                  onChange={(e) => setOccurredAtLocal(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
-                />
-              </div>
-            )}
-
-            {/* ALIMENTAÇÃO */}
+            {/* TELA 09 — ALIMENTAÇÃO */}
             {category === "feeding" && (
-              <>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1c2731]">
-                    Tipo de alimentação
-                  </label>
-                  <select
-                    value={feedingType}
-                    onChange={(e) =>
-                      setFeedingType(e.target.value as FeedingType)
-                    }
-                    className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
-                  >
-                    {(Object.keys(FEEDING_TYPE_LABELS_PT_BR) as FeedingType[]).map(
-                      (key) => (
-                        <option key={key} value={key}>
-                          {FEEDING_TYPE_LABELS_PT_BR[key]}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </div>
-
-                {feedingType === "breastfeeding" ? (
-                  <div className="space-y-3 rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1c2731]">
-                        Lado da amamentação
-                      </label>
-                      <select
-                        value={breastSide}
-                        onChange={(e) =>
-                          setBreastSide(e.target.value as BreastSide)
-                        }
-                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2 text-sm"
-                      >
-                        {(Object.keys(BREAST_SIDE_LABELS_PT_BR) as BreastSide[]).map(
-                          (k) => (
-                            <option key={k} value={k}>
-                              {BREAST_SIDE_LABELS_PT_BR[k]}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-[#5a6772]">
-                          Esq. (minutos)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="180"
-                          value={leftMin}
-                          onChange={(e) => setLeftMin(e.target.value)}
-                          placeholder="Ex.: 10"
-                          className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-[#5a6772]">
-                          Dir. (minutos)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="180"
-                          value={rightMin}
-                          onChange={(e) => setRightMin(e.target.value)}
-                          placeholder="Ex.: 10"
-                          className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-[#1c2731]">
-                          Quantidade (opcional)
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={feedingAmount}
-                          onChange={(e) => setFeedingAmount(e.target.value)}
-                          placeholder="Ex.: 180"
-                          className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-[#1c2731]">
-                          Unidade
-                        </label>
-                        <select
-                          value={feedingUnit}
-                          onChange={(e) =>
-                            setFeedingUnit(e.target.value as FeedingUnit)
-                          }
-                          className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
-                        >
-                          {(Object.keys(FEEDING_UNIT_LABELS_PT_BR) as FeedingUnit[]).map(
-                            (k) => (
-                              <option key={k} value={k}>
-                                {FEEDING_UNIT_LABELS_PT_BR[k]}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1c2731]">
-                        Descrição do alimento (opcional)
-                      </label>
-                      <input
-                        type="text"
-                        value={foodDescription}
-                        onChange={(e) => setFoodDescription(e.target.value)}
-                        placeholder="Ex.: Banana amassada, papinha de abóbora..."
-                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                  </>
-                )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#1c2731]">
-                    Aceitação
-                  </label>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2">
-                    {(
-                      Object.keys(
-                        FEEDING_ACCEPTANCE_LABELS_PT_BR,
-                      ) as FeedingAcceptance[]
-                    ).map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setAcceptance(k)}
-                        className={`cursor-pointer rounded-xl border py-2 text-xs font-semibold transition ${
-                          acceptance === k
-                            ? "border-[#2e6f6d] bg-[#e6f2f1] text-[#2e6f6d]"
-                            : "border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
-                        }`}
-                      >
-                        {FEEDING_ACCEPTANCE_LABELS_PT_BR[k]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
+              <FeedingFormSection
+                feedingType={feedingType}
+                feedingAmount={feedingAmount}
+                feedingUnit={feedingUnit}
+                breastSide={breastSide}
+                leftMin={leftMin}
+                rightMin={rightMin}
+                acceptance={acceptance}
+                foodDescription={foodDescription}
+                onFeedingTypeChange={setFeedingType}
+                onFeedingAmountChange={setFeedingAmount}
+                onFeedingUnitChange={setFeedingUnit}
+                onBreastSideChange={setBreastSide}
+                onLeftMinChange={setLeftMin}
+                onRightMinChange={setRightMin}
+                onAcceptanceChange={setAcceptance}
+                onFoodDescriptionChange={setFoodDescription}
+              />
             )}
 
-            {/* FRALDA */}
+            {/* TELA 10 — FRALDA */}
             {category === "diaper" && (
-              <>
-                <div>
-                  <span className="block text-xs font-semibold text-[#1c2731]">
-                    Tipo de ocorrência
-                  </span>
-                  <div className="mt-1.5 grid grid-cols-2 gap-2">
-                    {(Object.keys(DIAPER_KIND_LABELS_PT_BR) as DiaperKind[]).map(
-                      (kind) => (
-                        <button
-                          key={kind}
-                          type="button"
-                          onClick={() => setDiaperKind(kind)}
-                          className={`cursor-pointer rounded-2xl border px-3 py-2.5 text-xs font-semibold transition ${
-                            diaperKind === kind
-                              ? "border-teal-600 bg-teal-50 text-teal-900"
-                              : "border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
-                          }`}
-                        >
-                          {DIAPER_KIND_LABELS_PT_BR[kind]}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                </div>
-
-                {(diaperKind === "dirty" || diaperKind === "both") && (
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
-                      Característica das fezes (opcional, informativo)
-                    </label>
-                    <select
-                      value={stoolConsistency}
-                      onChange={(e) => setStoolConsistency(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
-                    >
-                      <option value="">Não informar</option>
-                      {STOOL_CONSISTENCY_OPTIONS_PT_BR.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <label className="flex items-center gap-2 text-xs font-medium text-[#1c2731]">
-                  <input
-                    type="checkbox"
-                    checked={rashObserved}
-                    onChange={(e) => setRashObserved(e.target.checked)}
-                  />
-                  Assadura / vermelhidão observada
-                </label>
-              </>
+              <DiaperFormSection
+                diaperKind={diaperKind}
+                stoolConsistency={stoolConsistency}
+                rashObserved={rashObserved}
+                onDiaperKindChange={setDiaperKind}
+                onStoolConsistencyChange={setStoolConsistency}
+                onRashObservedChange={setRashObserved}
+              />
             )}
 
-            {/* BANHO */}
+            {/* BANHO (refinamento visual dedicado na Fase E) */}
             {category === "bath" && (
               <div>
-                <label className="block text-xs font-semibold text-[#1c2731]">
+                <label className="block text-xs font-bold text-[#172554]">
                   Tipo de banho
                 </label>
                 <select
                   value={bathSubtype}
                   onChange={(e) => setBathSubtype(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
+                  className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                 >
                   {BATH_SUBTYPE_OPTIONS_PT_BR.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -909,16 +654,16 @@ export function QuickEventSheet({
               </div>
             )}
 
-            {/* ATIVIDADE */}
+            {/* ATIVIDADE (refinamento visual dedicado na Fase E) */}
             {category === "activity" && (
               <div>
-                <label className="block text-xs font-semibold text-[#1c2731]">
+                <label className="block text-xs font-bold text-[#172554]">
                   Tipo de atividade ou passeio
                 </label>
                 <select
                   value={activitySubtype}
                   onChange={(e) => setActivitySubtype(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
+                  className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                 >
                   {ACTIVITY_SUBTYPE_OPTIONS_PT_BR.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -929,16 +674,16 @@ export function QuickEventSheet({
               </div>
             )}
 
-            {/* MEDICAMENTO */}
+            {/* MEDICAMENTO (refinamento visual dedicado na Fase E) */}
             {category === "medication" && (
               <>
-                <p className="rounded-2xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-rose-900">
+                <p className="rounded-2xl border border-[#F5D0FE] bg-[#FDF4FF] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#701A75]">
                   <strong>Aviso:</strong> registre apenas medicamentos e doses
                   conforme orientação recebida pelos responsáveis ou pediatra. O
                   BabyCare não prescreve nem recomenda dosagens.
                 </p>
                 <div>
-                  <label className="block text-xs font-semibold text-[#1c2731]">
+                  <label className="block text-xs font-bold text-[#172554]">
                     Nome do medicamento *
                   </label>
                   <input
@@ -947,12 +692,12 @@ export function QuickEventSheet({
                     value={medName}
                     onChange={(e) => setMedName(e.target.value)}
                     placeholder="Ex.: Vitamina D"
-                    className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
+                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
+                    <label className="block text-xs font-bold text-[#172554]">
                       Dose (opcional)
                     </label>
                     <input
@@ -962,11 +707,11 @@ export function QuickEventSheet({
                       value={medDose}
                       onChange={(e) => setMedDose(e.target.value)}
                       placeholder="Ex.: 2"
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
+                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
+                    <label className="block text-xs font-bold text-[#172554]">
                       Unidade
                     </label>
                     <input
@@ -974,12 +719,12 @@ export function QuickEventSheet({
                       value={medUnit}
                       onChange={(e) => setMedUnit(e.target.value)}
                       placeholder="gotas, ml, mg..."
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
+                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#1c2731]">
+                  <label className="block text-xs font-bold text-[#172554]">
                     Orientação informada pelos responsáveis (opcional)
                   </label>
                   <input
@@ -987,23 +732,23 @@ export function QuickEventSheet({
                     value={medGuidance}
                     onChange={(e) => setMedGuidance(e.target.value)}
                     placeholder="Ex.: Após a primeira mamada da manhã"
-                    className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
+                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                   />
                 </div>
               </>
             )}
 
-            {/* SAÚDE / OBSERVAÇÃO */}
+            {/* SAÚDE / OBSERVAÇÃO (refinamento visual dedicado na Fase E) */}
             {category === "health_note" && (
               <>
-                <p className="rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-700">
+                <p className="rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#0C4A6E]">
                   <strong>Aviso:</strong> registro informativo para
                   acompanhamento familiar. Não constitui diagnóstico ou avaliação
                   médica.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
+                    <label className="block text-xs font-bold text-[#172554]">
                       Temperatura (°C, opcional)
                     </label>
                     <input
@@ -1012,17 +757,17 @@ export function QuickEventSheet({
                       value={temperature}
                       onChange={(e) => setTemperature(e.target.value)}
                       placeholder="Ex.: 36,6"
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
+                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#1c2731]">
+                    <label className="block text-xs font-bold text-[#172554]">
                       Humor / comportamento
                     </label>
                     <select
                       value={mood}
                       onChange={(e) => setMood(e.target.value as BabyMood | "")}
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3 py-2.5 text-sm"
+                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                     >
                       <option value="">Não informar</option>
                       {(Object.keys(BABY_MOOD_LABELS_PT_BR) as BabyMood[]).map(
@@ -1036,7 +781,7 @@ export function QuickEventSheet({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#1c2731]">
+                  <label className="block text-xs font-bold text-[#172554]">
                     Sintomas observados (separados por vírgula, opcional)
                   </label>
                   <input
@@ -1044,62 +789,78 @@ export function QuickEventSheet({
                     value={symptomsText}
                     onChange={(e) => setSymptomsText(e.target.value)}
                     placeholder="Ex.: coriza leve, irritação"
-                    className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2.5 text-sm"
+                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                   />
                 </div>
               </>
             )}
 
+            {/* DATA E HORÁRIO (para categorias que não são sono) */}
+            {category !== "sleep" && (
+              <div>
+                <label
+                  htmlFor="sheet-occurred-at"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#172554]"
+                >
+                  <Clock
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-[#7C3AED]"
+                  />
+                  <span>Data e horário da ocorrência</span>
+                </label>
+                <input
+                  id="sheet-occurred-at"
+                  type="datetime-local"
+                  required
+                  value={occurredAtLocal}
+                  onChange={(e) => setOccurredAtLocal(e.target.value)}
+                  className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+            )}
+
             {/* OBSERVAÇÃO GERAL */}
             <div>
-              <label className="block text-xs font-semibold text-[#1c2731]">
-                Observação (opcional)
+              <label
+                htmlFor="sheet-general-notes"
+                className="block text-xs font-bold text-[#172554]"
+              >
+                Observações (opcional)
               </label>
               <input
+                id="sheet-general-notes"
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Detalhes extras para os outros responsáveis..."
-                className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                placeholder={
+                  category === "feeding"
+                    ? "Ex.: Tomou bem, sem intercorrências."
+                    : category === "diaper"
+                      ? "Ex.: Troca antes da soneca."
+                      : "Detalhes extras para os outros responsáveis..."
+                }
+                className={`mt-1.5 ${FORM_INPUT_CLASS}`}
               />
             </div>
 
-            {/* FOTO PRIVADA OPCIONAL */}
+            {/* FOTO PRIVADA OPCIONAL (4:3 + remoção EXIF/GPS) */}
             {canUploadPhotos && (
-              <div className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5">
-                <label
-                  htmlFor="sheet-private-photo"
-                  className="block text-xs font-semibold text-[#1c2731]"
-                >
-                  Anexar foto privada (opcional · máx. 5 MB)
-                </label>
-                <p className="mt-0.5 text-[11px] text-[#5a6772]">
-                  Metadados GPS/EXIF são removidos automaticamente e a imagem
-                  fica restrita à sua família.
-                </p>
-                <input
-                  id="sheet-private-photo"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) =>
-                    setSelectedPhotoFile(e.target.files?.[0] ?? null)
-                  }
-                  className="mt-2 block w-full text-xs text-[#5a6772] file:mr-3 file:cursor-pointer file:rounded-xl file:border-0 file:bg-[#e6f2f1] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#2e6f6d]"
-                />
-                {selectedPhotoFile && (
-                  <p className="mt-1.5 text-[11px] font-medium text-[#2e6f6d]">
-                    Selecionada: {selectedPhotoFile.name}
-                  </p>
-                )}
-              </div>
+              <PhotoUploader
+                id="sheet-private-photo"
+                file={selectedPhotoFile}
+                onChange={setSelectedPhotoFile}
+                disabled={saving}
+                label="Foto privada (opcional)"
+              />
             )}
 
             <button
               type="submit"
               disabled={saving}
-              className="w-full cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#235957] disabled:opacity-60"
+              className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-extrabold text-white shadow-sm transition disabled:opacity-60 ${submitButtonClass}`}
             >
-              {saving ? "Salvando..." : `Salvar ${meta.label}`}
+              <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+              <span>{saving ? "Salvando..." : submitLabel}</span>
             </button>
           </form>
         )}
