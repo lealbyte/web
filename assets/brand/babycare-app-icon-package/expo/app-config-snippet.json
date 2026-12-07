@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "icon": "./assets/brand/babycare-icon.png",
+    "ios": {
+      "icon": "./assets/brand/babycare-icon.png"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/babycare-adaptive-foreground.png",
+        "backgroundColor": "#FFFDFC"
+      }
+    }
+  }
+}

@@ -4,7 +4,6 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   Ellipsis,
-  Heart,
   House,
   Plus,
 } from "lucide-react";
@@ -13,6 +12,7 @@ import {
   BottomNavigation,
   type PrimaryNavTab,
 } from "@/components/ui/BottomNavigation";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 
 interface AppShellProps {
   activeTab: PrimaryNavTab;
@@ -84,9 +84,7 @@ export function AppShell({
         >
           <div className="space-y-6">
             <div className="flex items-center gap-2.5 px-2">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#7C3AED] text-white shadow-[0_6px_16px_-4px_rgba(124,58,237,0.45)]">
-                <Heart aria-hidden="true" className="h-5 w-5 fill-[#FB7185] text-[#FB7185]" />
-              </span>
+              <BrandIcon size={40} priority alt="BabyCare" />
               <div>
                 <p className="text-lg font-extrabold leading-none tracking-tight text-[#7C3AED]">
                   BabyCare

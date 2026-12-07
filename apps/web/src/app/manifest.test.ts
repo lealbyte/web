@@ -13,6 +13,7 @@ describe("PWA manifest", () => {
     expect(data.icons?.map((i) => i.src)).toEqual([
       "/icon-192.png",
       "/icon-512.png",
+      "/icon-maskable-512.png",
     ]);
   });
 });

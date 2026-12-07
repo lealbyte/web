@@ -1,6 +1,7 @@
-import { Heart, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 
 interface AuthCardProps {
   title: string;
@@ -22,14 +23,9 @@ export function AuthCard({
           <div className="mb-6 flex items-center justify-between">
             <Link
               href="/"
-              className="inline-flex items-center gap-2 text-lg font-extrabold tracking-tight text-[#7C3AED] transition hover:opacity-90"
+              className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#7C3AED] transition hover:opacity-90"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#7C3AED] text-white shadow-[0_6px_16px_-4px_rgba(124,58,237,0.45)]">
-                <Heart
-                  aria-hidden="true"
-                  className="h-4.5 w-4.5 fill-[#FB7185] text-[#FB7185]"
-                />
-              </span>
+              <BrandIcon size={38} priority alt="BabyCare" />
               <span>BabyCare</span>
             </Link>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3EEFF] px-3 py-1 text-xs font-bold text-[#6D28D9]">

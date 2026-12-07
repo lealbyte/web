@@ -5,10 +5,10 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Smartphone,
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import {
   getInstallInstructionsPtBr,
@@ -64,9 +64,7 @@ export function InstallAppBanner({ variant }: InstallAppBannerProps) {
         className="mt-4 rounded-[20px] border border-[#DDD6FE] bg-gradient-to-br from-[#F3EEFF] via-[#FAF8FF] to-[#FFF1F2]/60 p-4 shadow-[0_2px_12px_-2px_rgba(124,58,237,0.12)]"
       >
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#7C3AED] text-white shadow-[0_6px_14px_-4px_rgba(124,58,237,0.45)]">
-            <Smartphone aria-hidden="true" className="h-5 w-5" />
-          </span>
+          <BrandIcon size={44} alt="Ícone do aplicativo BabyCare" />
 
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
@@ -170,9 +168,7 @@ export function InstallAppBanner({ variant }: InstallAppBannerProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#F3EEFF] text-[#7C3AED]">
-            <Smartphone aria-hidden="true" className="h-5 w-5" />
-          </span>
+          <BrandIcon size={44} alt="Ícone do aplicativo BabyCare" />
           <div>
             <h2 className="text-base font-extrabold text-[#172554]">
               Instalar BabyCare no celular (App)

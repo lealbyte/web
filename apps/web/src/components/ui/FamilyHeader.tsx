@@ -4,6 +4,7 @@ import { Bell, LogOut } from "lucide-react";
 import type { BabyRecord } from "@babycare/types";
 import { formatBabyAgePtBr, getInitials } from "@babycare/domain";
 import type { RealtimeStatus } from "@/hooks/useFamilyRealtime";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 import { SyncStatus } from "@/components/ui/SyncStatus";
 
 interface FamilyOption {
@@ -48,11 +49,8 @@ export function FamilyHeader({
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         {/* Linha 1 no mobile: Marca + Ações (Sino e Sair) */}
         <div className="flex items-center justify-between gap-2 lg:order-2">
-          <span className="inline-flex items-center gap-1.5 text-base font-extrabold tracking-tight text-[#7C3AED] lg:hidden">
-            <span
-              aria-hidden="true"
-              className="inline-block h-2.5 w-2.5 rounded-full bg-[#FB7185]"
-            />
+          <span className="inline-flex items-center gap-2 text-base font-extrabold tracking-tight text-[#7C3AED] lg:hidden">
+            <BrandIcon size={28} priority alt="BabyCare" />
             BabyCare
           </span>
 

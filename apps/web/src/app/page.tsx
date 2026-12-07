@@ -1,7 +1,6 @@
 import {
   Bell,
   ChartNoAxesCombined,
-  Heart,
   Mail,
   RefreshCw,
   ShieldCheck,
@@ -12,6 +11,7 @@ import Link from "next/link";
 import { DEFAULT_TIMEZONE, formatDateTimeBR } from "@babycare/domain";
 import { getSupabaseConfigStatus } from "@babycare/supabase-client";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
+import { BrandIcon } from "@/components/ui/BrandIcon";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -45,13 +45,8 @@ export default async function HomePage() {
           {/* Coluna principal de Boas-vindas (Tela 01 — Colorido Premium) */}
           <section className="rounded-[28px] border border-[#E2E8F0] bg-white p-6 shadow-[0_8px_30px_-8px_rgba(23,37,84,0.08)] sm:p-8 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-lg font-extrabold tracking-tight text-[#7C3AED]">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#7C3AED] text-white shadow-[0_6px_16px_-4px_rgba(124,58,237,0.45)]">
-                  <Heart
-                    aria-hidden="true"
-                    className="h-5 w-5 fill-[#FB7185] text-[#FB7185]"
-                  />
-                </span>
+              <span className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#7C3AED]">
+                <BrandIcon size={40} priority alt="BabyCare" />
                 BabyCare
               </span>
 
@@ -64,40 +59,11 @@ export default async function HomePage() {
               </span>
             </div>
 
-            {/* Ilustração vetorial leve (sem fotos reais de crianças) */}
-            <div
-              aria-hidden="true"
-              className="mt-6 flex items-center justify-center rounded-[24px] bg-gradient-to-r from-[#F3EEFF] via-[#FFF1F2] to-[#F0F9FF] py-6"
-            >
-              <svg
-                viewBox="0 0 260 110"
-                className="h-24 w-60"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <circle cx="52" cy="58" r="28" fill="#EDE9FE" />
-                <path
-                  d="M60 36C49 38 41 48 41 60C41 72 51 82 63 82C69 82 74 79 78 75C72 76 66 74 62 69C56 62 56 50 62 42C63 40 62 37 60 36Z"
-                  fill="#FACC15"
-                />
-                <rect
-                  x="96"
-                  y="24"
-                  width="68"
-                  height="68"
-                  rx="24"
-                  fill="#7C3AED"
-                />
-                <path
-                  d="M130 74C130 74 111 63 111 49C111 43 115.5 39 121 39C124.5 39 127.6 40.9 130 43.8C132.4 40.9 135.5 39 139 39C144.5 39 149 43 149 49C149 63 130 74 130 74Z"
-                  fill="#FB7185"
-                />
-                <circle cx="206" cy="56" r="24" fill="#E0F2FE" />
-                <circle cx="206" cy="56" r="12" fill="#38BDF8" />
-                <circle cx="84" cy="28" r="4" fill="#A78BFA" />
-                <circle cx="178" cy="30" r="5" fill="#34D399" />
-                <circle cx="184" cy="84" r="3.5" fill="#FB7185" />
-              </svg>
+            {/* Destaque visual com o símbolo oficial centralizado sobre fundo #FFFDFC */}
+            <div className="mt-6 flex items-center justify-center rounded-[24px] bg-gradient-to-r from-[#F3EEFF] via-[#FFFDFC] to-[#FFF1F2] py-6 ring-1 ring-[#F1F5F9]">
+              <div className="flex h-28 w-28 items-center justify-center rounded-[30px] bg-[#FFFDFC] p-3 shadow-[0_12px_28px_-10px_rgba(124,58,237,0.22)] ring-1 ring-[#F1F5F9]">
+                <BrandIcon size={96} priority alt="Símbolo oficial BabyCare" />
+              </div>
             </div>
 
             <h1 className="mt-6 text-2xl font-extrabold leading-tight tracking-tight text-[#172554] sm:text-3xl">
