@@ -4,6 +4,7 @@ import {
   type AuditLogRecord,
   type BabyRecord,
   type DiaperDetailView,
+  type EventPhotoView,
   type EventType,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
@@ -23,12 +24,27 @@ import {
   FamilyWorkspace,
   type UserFamilyMembership,
 } from "@/components/FamilyWorkspace";
+import {
+  PRIVATE_MEDIA_BUCKET,
+  SIGNED_URL_TTL_SECONDS,
+} from "@/lib/imagePrep";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 interface AppPageProps {
   searchParams: Promise<{ familia?: string; bebe?: string }>;
+}
+
+interface RawEventPhotoRow {
+  id: string;
+  event_id: string;
+  storage_path: string;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string;
+  created_at: string;
+  deleted_at: string | null;
 }
 
 function firstOrNull<T>(value: T | T[] | null | undefined): T | null {
@@ -163,11 +179,18 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       };
     });
 
+    const pathsToSign = new Set<string>();
+    for (const baby of babies) {
+      if (baby.avatar_storage_path) {
+        pathsToSign.add(baby.avatar_storage_path);
+      }
+    }
+
     if (selectedBabyId) {
       const { data: eventRows } = await supabase
         .from("baby_events")
         .select(
-          "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood)",
+          "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood), photos:event_photos(id, event_id, storage_path, mime_type, size_bytes, uploaded_by, created_at, deleted_at)",
         )
         .eq("family_id", famId)
         .eq("baby_id", selectedBabyId)
@@ -184,6 +207,25 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           row.medication,
         ) as MedicationDetailView | null;
         const health = firstOrNull(row.health) as HealthNoteDetailView | null;
+        const rawPhotos = (
+          Array.isArray(row.photos) ? row.photos : []
+        ) as RawEventPhotoRow[];
+        const activePhotos: EventPhotoView[] = rawPhotos
+          .filter((p) => p.deleted_at === null)
+          .map((p) => {
+            pathsToSign.add(p.storage_path);
+            return {
+              id: p.id,
+              event_id: p.event_id,
+              storage_path: p.storage_path,
+              signed_url: null,
+              mime_type: p.mime_type,
+              size_bytes: p.size_bytes,
+              uploaded_by: p.uploaded_by,
+              created_at: p.created_at,
+            };
+          });
+
         const createdBy = row.created_by as string;
 
         return {
@@ -204,8 +246,39 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           diaper,
           medication,
           health,
+          photos: activePhotos,
         };
       });
+    }
+
+    // Gera URLs assinadas de curta duração (5 min) sob a sessão autenticada e RLS do Storage
+    const pathList = [...pathsToSign];
+    if (pathList.length > 0) {
+      const { data: signedRows } = await supabase.storage
+        .from(PRIVATE_MEDIA_BUCKET)
+        .createSignedUrls(pathList, SIGNED_URL_TTL_SECONDS);
+
+      const signedByPath = new Map<string, string>();
+      for (const row of signedRows ?? []) {
+        if (row.path && row.signedUrl) {
+          signedByPath.set(row.path, row.signedUrl);
+        }
+      }
+
+      babies = babies.map((baby) => ({
+        ...baby,
+        avatar_signed_url: baby.avatar_storage_path
+          ? (signedByPath.get(baby.avatar_storage_path) ?? null)
+          : null,
+      }));
+
+      timelineEvents = timelineEvents.map((ev) => ({
+        ...ev,
+        photos: (ev.photos ?? []).map((p) => ({
+          ...p,
+          signed_url: signedByPath.get(p.storage_path) ?? null,
+        })),
+      }));
     }
 
     if (selectedMembership.role === "admin") {

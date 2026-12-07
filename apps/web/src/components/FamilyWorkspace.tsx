@@ -27,6 +27,7 @@ import {
 import { formatDateTimeBR } from "@babycare/domain";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
+import { useFamilyRealtime } from "@/hooks/useFamilyRealtime";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -109,6 +110,8 @@ export function FamilyWorkspace({
     activeMembership?.family.default_timezone ??
     profile.preferred_timezone ??
     DEFAULT_FAMILY_TIMEZONE;
+
+  const realtimeStatus = useFamilyRealtime(activeMembership?.family.id ?? null);
 
   const [activeNav, setActiveNav] = useState<
     "home" | "timeline" | "babies" | "family"
@@ -503,7 +506,10 @@ export function FamilyWorkspace({
               <span className="text-base font-extrabold tracking-tight text-[#2e6f6d]">
                 BabyCare
               </span>
-              <span aria-hidden="true" className="text-[#dcd4c8]">
+              <span
+                aria-hidden="true"
+                className="hidden text-[#dcd4c8] sm:inline"
+              >
                 |
               </span>
               {memberships.length > 0 ? (
@@ -526,6 +532,38 @@ export function FamilyWorkspace({
                       {roleBadgeLabel}
                     </span>
                   )}
+                  <span
+                    title={
+                      realtimeStatus === "live"
+                        ? "Sincronização em tempo real ativa"
+                        : realtimeStatus === "connecting"
+                          ? "Conectando sincronização em tempo real"
+                          : "Sincronização em tempo real indisponível"
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      realtimeStatus === "live"
+                        ? "bg-emerald-50 text-emerald-800"
+                        : realtimeStatus === "connecting"
+                          ? "bg-amber-50 text-amber-800"
+                          : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        realtimeStatus === "live"
+                          ? "bg-emerald-500"
+                          : realtimeStatus === "connecting"
+                            ? "bg-amber-500"
+                            : "bg-slate-400"
+                      }`}
+                    />
+                    {realtimeStatus === "live"
+                      ? "Ao vivo"
+                      : realtimeStatus === "connecting"
+                        ? "Conectando"
+                        : "Offline"}
+                  </span>
                 </div>
               ) : (
                 <span className="text-xs font-medium text-[#5a6772]">
@@ -648,6 +686,7 @@ export function FamilyWorkspace({
             familyId={activeMembership.family.id}
             userId={userId}
             canManageBabies={canManageBabies}
+            timeZone={displayTimezone}
             babies={babies}
             activeBabyId={selectedBaby?.id ?? null}
             onSelectBaby={(babyId) => {

@@ -217,11 +217,23 @@ export interface BabyRecord {
   allergies?: string | null;
   health_notes?: string | null;
   avatar_storage_path: string | null;
+  avatar_signed_url?: string | null;
   notes: string | null;
   archived_at: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface EventPhotoView {
+  id: string;
+  event_id: string;
+  storage_path: string;
+  signed_url: string | null;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string;
+  created_at: string;
 }
 
 export interface MemberBabyAccessRecord {
@@ -288,6 +300,7 @@ export interface TimelineEventRecord {
   diaper?: DiaperDetailView | null;
   medication?: MedicationDetailView | null;
   health?: HealthNoteDetailView | null;
+  photos?: EventPhotoView[];
 }
 
 export interface SleepEventRecord {

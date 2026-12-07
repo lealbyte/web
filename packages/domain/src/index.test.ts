@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   aggregateFeedingByUnit,
+  buildPrivateBabyAvatarPath,
   buildPrivateEventPhotoPath,
   calculateCompletedSleepSeconds,
   formatBabyAgePtBr,
@@ -68,22 +69,45 @@ describe("@babycare/domain", () => {
     );
   });
 
-  it("calcula idade detalhada do bebê em dias, meses e anos", () => {
+  it("calcula idade detalhada do bebê em dias, meses e anos respeitando o fuso horário", () => {
     const ref = new Date("2026-12-06T12:00:00Z");
-    expect(formatBabyAgePtBr("2026-11-26", ref)).toBe("10 dias");
-    expect(formatBabyAgePtBr("2026-06-15", ref)).toBe("5 meses e 21 dias");
-    expect(formatBabyAgePtBr("2025-10-01", ref)).toBe("1 ano, 2 meses e 5 dias");
+    expect(formatBabyAgePtBr("2026-11-26", ref, "America/Sao_Paulo")).toBe(
+      "10 dias",
+    );
+    expect(formatBabyAgePtBr("2026-06-15", ref, "America/Sao_Paulo")).toBe(
+      "5 meses e 21 dias",
+    );
+    expect(formatBabyAgePtBr("2025-10-01", ref, "America/Sao_Paulo")).toBe(
+      "1 ano, 2 meses e 5 dias",
+    );
+    // 02:13 UTC do dia 07 ainda é dia 06 em São Paulo (23:13) -> não deve avançar 1 dia
+    const nearUtcMidnight = new Date("2026-12-07T02:13:00Z");
+    expect(
+      formatBabyAgePtBr("2026-06-15", nearUtcMidnight, "America/Sao_Paulo"),
+    ).toBe("5 meses e 21 dias");
     expect(getInitials("Bebê Teste Sol")).toBe("BS");
   });
 
-  it("gera caminho de foto isolado por família e bebê", () => {
-    const path = buildPrivateEventPhotoPath({
+  it("gera caminhos de foto de evento e avatar isolados por família e bebê", () => {
+    const eventPath = buildPrivateEventPhotoPath({
       familyId: "fam-1",
       babyId: "baby-1",
       eventId: "evt-1",
       photoId: "photo-1",
       extension: "webp",
     });
-    expect(path).toBe("families/fam-1/babies/baby-1/events/evt-1/photo-1.webp");
+    expect(eventPath).toBe(
+      "families/fam-1/babies/baby-1/events/evt-1/photo-1.webp",
+    );
+
+    const avatarPath = buildPrivateBabyAvatarPath({
+      familyId: "fam-1",
+      babyId: "baby-1",
+      photoId: "avatar-1",
+      extension: "webp",
+    });
+    expect(avatarPath).toBe(
+      "families/fam-1/babies/baby-1/avatar/avatar-1.webp",
+    );
   });
 });

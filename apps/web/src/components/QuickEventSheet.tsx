@@ -31,14 +31,24 @@ import {
   recordSimpleEventSchema,
   recordSleepSchema,
 } from "@babycare/validation";
-import { formatTimeBR } from "@babycare/domain";
+import {
+  buildPrivateEventPhotoPath,
+  formatTimeBR,
+  getLocalDateKey,
+} from "@babycare/domain";
 import { EVENT_CATEGORY_META } from "@/components/categoryMeta";
+import {
+  PRIVATE_MEDIA_BUCKET,
+  preparePrivateImageForUpload,
+} from "@/lib/imagePrep";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
 interface QuickEventSheetProps {
   familyId: string;
   baby: BabyRecord;
+  userId: string;
+  canUploadPhotos: boolean;
   category: EventType;
   timeZone: string;
   activeSleep: TimelineEventRecord | null;
@@ -46,15 +56,18 @@ interface QuickEventSheetProps {
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
-function getDefaultLocalDateTime(offsetMinutes = 0): string {
-  const date = new Date(Date.now() + offsetMinutes * 60_000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function getDefaultLocalDateTime(timeZone: string, offsetMinutes = 0): string {
+  const iso = new Date(Date.now() + offsetMinutes * 60_000).toISOString();
+  const datePart = getLocalDateKey(iso, timeZone);
+  const timePart = formatTimeBR(iso, timeZone);
+  return `${datePart}T${timePart}`;
 }
 
 export function QuickEventSheet({
   familyId,
   baby,
+  userId,
+  canUploadPhotos,
   category,
   timeZone,
   activeSleep,
@@ -67,19 +80,20 @@ export function QuickEventSheet({
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [occurredAtLocal, setOccurredAtLocal] = useState(() =>
-    getDefaultLocalDateTime(0),
+    getDefaultLocalDateTime(timeZone, 0),
   );
   const [notes, setNotes] = useState("");
+  const [selectedPhotoFile, setSelectedPhotoFile] = useState<File | null>(null);
 
   // Sono
   const [sleepMode, setSleepMode] = useState<"now" | "retro">("now");
   const [sleepType, setSleepType] = useState<SleepType>("nap");
   const [sleepLocation, setSleepLocation] = useState("");
   const [sleepStartLocal, setSleepStartLocal] = useState(() =>
-    getDefaultLocalDateTime(-60),
+    getDefaultLocalDateTime(timeZone, -60),
   );
   const [sleepEndLocal, setSleepEndLocal] = useState(() =>
-    getDefaultLocalDateTime(0),
+    getDefaultLocalDateTime(timeZone, 0),
   );
 
   // Alimentação
@@ -146,6 +160,48 @@ export function QuickEventSheet({
     }
   }
 
+  async function uploadAttachedPhotoIfAny(eventId: string | null) {
+    if (!selectedPhotoFile || !eventId || !canUploadPhotos) return;
+    const prepared = await preparePrivateImageForUpload(selectedPhotoFile);
+    const photoId = crypto.randomUUID();
+    const storagePath = buildPrivateEventPhotoPath({
+      familyId,
+      babyId: baby.id,
+      eventId,
+      photoId,
+      extension: prepared.extension,
+    });
+
+    const supabase = createBrowserSupabaseClient();
+    const { error: uploadError } = await supabase.storage
+      .from(PRIVATE_MEDIA_BUCKET)
+      .upload(storagePath, prepared.blob, {
+        contentType: prepared.mimeType,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(translateAuthError(uploadError.message));
+    }
+
+    const { error: metaError } = await supabase.from("event_photos").insert({
+      id: photoId,
+      event_id: eventId,
+      family_id: familyId,
+      baby_id: baby.id,
+      storage_bucket: PRIVATE_MEDIA_BUCKET,
+      storage_path: storagePath,
+      mime_type: prepared.mimeType,
+      size_bytes: prepared.sizeBytes,
+      exif_stripped: prepared.exifStripped,
+      uploaded_by: userId,
+    });
+
+    if (metaError) {
+      throw new Error(translateAuthError(metaError.message));
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLocalError(null);
@@ -181,20 +237,24 @@ export function QuickEventSheet({
 
       setSaving(true);
       try {
-        const { error } = await supabase.rpc("record_sleep_event", {
-          p_family_id: parsed.data.familyId,
-          p_baby_id: parsed.data.babyId,
-          p_started_at: parsed.data.startedAt,
-          p_ended_at: parsed.data.endedAt ?? null,
-          p_sleep_type: parsed.data.sleepType,
-          p_location: parsed.data.location,
-          p_notes: parsed.data.notes,
-          p_idempotency_key: parsed.data.idempotencyKey,
-        });
+        const { data: createdEventId, error } = await supabase.rpc(
+          "record_sleep_event",
+          {
+            p_family_id: parsed.data.familyId,
+            p_baby_id: parsed.data.babyId,
+            p_started_at: parsed.data.startedAt,
+            p_ended_at: parsed.data.endedAt ?? null,
+            p_sleep_type: parsed.data.sleepType,
+            p_location: parsed.data.location,
+            p_notes: parsed.data.notes,
+            p_idempotency_key: parsed.data.idempotencyKey,
+          },
+        );
         if (error) {
           setLocalError(translateAuthError(error.message));
           return;
         }
+        await uploadAttachedPhotoIfAny(createdEventId as string | null);
         onFeedback(
           "success",
           sleepMode === "now"
@@ -203,8 +263,12 @@ export function QuickEventSheet({
         );
         onClose();
         router.refresh();
-      } catch {
-        setLocalError("Erro inesperado ao salvar sono.");
+      } catch (err) {
+        setLocalError(
+          err instanceof Error
+            ? err.message
+            : "Erro inesperado ao salvar sono.",
+        );
       } finally {
         setSaving(false);
       }
@@ -216,6 +280,8 @@ export function QuickEventSheet({
 
     setSaving(true);
     try {
+      let createdEventId: string | null = null;
+
       if (category === "feeding") {
         const amountNum = feedingAmount.trim() ? Number(feedingAmount) : null;
         const leftSec = leftMin.trim() ? Math.round(Number(leftMin) * 60) : null;
@@ -241,7 +307,7 @@ export function QuickEventSheet({
           return;
         }
 
-        const { error } = await supabase.rpc("record_feeding_event", {
+        const { data, error } = await supabase.rpc("record_feeding_event", {
           p_family_id: parsed.data.familyId,
           p_baby_id: parsed.data.babyId,
           p_occurred_at: parsed.data.occurredAt,
@@ -260,7 +326,7 @@ export function QuickEventSheet({
           setLocalError(translateAuthError(error.message));
           return;
         }
-        onFeedback("success", "Alimentação registrada na linha do tempo!");
+        createdEventId = data as string | null;
       } else if (category === "diaper") {
         const parsed = recordDiaperSchema.safeParse({
           familyId,
@@ -279,7 +345,7 @@ export function QuickEventSheet({
           setLocalError(parsed.error.issues[0]?.message ?? "Verifique os dados da fralda.");
           return;
         }
-        const { error } = await supabase.rpc("record_diaper_event", {
+        const { data, error } = await supabase.rpc("record_diaper_event", {
           p_family_id: parsed.data.familyId,
           p_baby_id: parsed.data.babyId,
           p_occurred_at: parsed.data.occurredAt,
@@ -294,7 +360,7 @@ export function QuickEventSheet({
           setLocalError(translateAuthError(error.message));
           return;
         }
-        onFeedback("success", "Troca de fralda registrada!");
+        createdEventId = data as string | null;
       } else if (category === "bath" || category === "activity") {
         const subtype = category === "bath" ? bathSubtype : activitySubtype;
         const parsed = recordSimpleEventSchema.safeParse({
@@ -310,7 +376,7 @@ export function QuickEventSheet({
           setLocalError(parsed.error.issues[0]?.message ?? "Verifique os campos.");
           return;
         }
-        const { error } = await supabase.rpc("record_simple_event", {
+        const { data, error } = await supabase.rpc("record_simple_event", {
           p_family_id: parsed.data.familyId,
           p_baby_id: parsed.data.babyId,
           p_event_type: parsed.data.eventType,
@@ -323,10 +389,7 @@ export function QuickEventSheet({
           setLocalError(translateAuthError(error.message));
           return;
         }
-        onFeedback(
-          "success",
-          category === "bath" ? "Banho registrado!" : "Atividade registrada!",
-        );
+        createdEventId = data as string | null;
       } else if (category === "medication") {
         const doseNum = medDose.trim() ? Number(medDose) : null;
         const parsed = recordMedicationSchema.safeParse({
@@ -346,7 +409,7 @@ export function QuickEventSheet({
           setLocalError(parsed.error.issues[0]?.message ?? "Verifique o medicamento.");
           return;
         }
-        const { error } = await supabase.rpc("record_medication_event", {
+        const { data, error } = await supabase.rpc("record_medication_event", {
           p_family_id: parsed.data.familyId,
           p_baby_id: parsed.data.babyId,
           p_occurred_at: parsed.data.occurredAt,
@@ -363,7 +426,7 @@ export function QuickEventSheet({
           setLocalError(translateAuthError(error.message));
           return;
         }
-        onFeedback("success", "Registro de medicamento salvo!");
+        createdEventId = data as string | null;
       } else if (category === "health_note") {
         const tempNum = temperature.trim()
           ? Number(temperature.replace(",", "."))
@@ -387,7 +450,7 @@ export function QuickEventSheet({
           setLocalError(parsed.error.issues[0]?.message ?? "Verifique os dados informados.");
           return;
         }
-        const { error } = await supabase.rpc("record_health_note_event", {
+        const { data, error } = await supabase.rpc("record_health_note_event", {
           p_family_id: parsed.data.familyId,
           p_baby_id: parsed.data.babyId,
           p_occurred_at: parsed.data.occurredAt,
@@ -401,13 +464,19 @@ export function QuickEventSheet({
           setLocalError(translateAuthError(error.message));
           return;
         }
-        onFeedback("success", "Observação de saúde registrada!");
+        createdEventId = data as string | null;
       }
 
+      await uploadAttachedPhotoIfAny(createdEventId);
+      onFeedback("success", `${meta.label} salvo(a) na linha do tempo!`);
       onClose();
       router.refresh();
-    } catch {
-      setLocalError("Erro inesperado ao salvar o registro. Tente novamente.");
+    } catch (err) {
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : "Erro inesperado ao salvar o registro. Tente novamente.",
+      );
     } finally {
       setSaving(false);
     }
@@ -993,6 +1062,36 @@ export function QuickEventSheet({
                 className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
               />
             </div>
+
+            {/* FOTO PRIVADA OPCIONAL */}
+            {canUploadPhotos && (
+              <div className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5">
+                <label
+                  htmlFor="sheet-private-photo"
+                  className="block text-xs font-semibold text-[#1c2731]"
+                >
+                  Anexar foto privada (opcional · máx. 5 MB)
+                </label>
+                <p className="mt-0.5 text-[11px] text-[#5a6772]">
+                  Metadados GPS/EXIF são removidos automaticamente e a imagem
+                  fica restrita à sua família.
+                </p>
+                <input
+                  id="sheet-private-photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) =>
+                    setSelectedPhotoFile(e.target.files?.[0] ?? null)
+                  }
+                  className="mt-2 block w-full text-xs text-[#5a6772] file:mr-3 file:cursor-pointer file:rounded-xl file:border-0 file:bg-[#e6f2f1] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#2e6f6d]"
+                />
+                {selectedPhotoFile && (
+                  <p className="mt-1.5 text-[11px] font-medium text-[#2e6f6d]">
+                    Selecionada: {selectedPhotoFile.name}
+                  </p>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"

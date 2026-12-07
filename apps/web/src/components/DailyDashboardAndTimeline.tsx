@@ -14,6 +14,7 @@ import {
   SLEEP_TYPE_LABELS_PT_BR,
   STOOL_CONSISTENCY_OPTIONS_PT_BR,
   type BabyRecord,
+  type EventPhotoView,
   type EventType,
   type FamilyPermissions,
   type FeedingUnit,
@@ -193,11 +194,25 @@ export function DailyDashboardAndTimeline({
   const todayKey = getLocalDateKey(new Date().toISOString(), timeZone);
 
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
-  const [filterCategory, setFilterCategory] = useState<EventType | "all">("all");
+  const [filterCategory, setFilterCategory] = useState<
+    EventType | "all" | "photos"
+  >("all");
   const [sheetCategory, setSheetCategory] = useState<EventType | null>(null);
   const [wakingUp, setWakingUp] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    photo: EventPhotoView;
+    eventTitle: string;
+    occurredAt: string;
+    authorDisplay: string;
+  } | null>(null);
+  const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<
+    string | null
+  >(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+
+  const canUploadPhotos = isAdmin || permissions.canUploadPhotos;
 
   const activeSleep =
     events.find((e) => e.event_type === "sleep" && e.ended_at === null) ?? null;
@@ -243,11 +258,16 @@ export function DailyDashboardAndTimeline({
   const visibleEvents =
     mode === "home"
       ? todayEvents.slice(0, 6)
-      : events.filter(
-          (e) =>
-            getLocalDateKey(e.occurred_at, timeZone) === selectedDateKey &&
-            (filterCategory === "all" || e.event_type === filterCategory),
-        );
+      : events.filter((e) => {
+          if (getLocalDateKey(e.occurred_at, timeZone) !== selectedDateKey) {
+            return false;
+          }
+          if (filterCategory === "all") return true;
+          if (filterCategory === "photos") {
+            return Boolean(e.photos && e.photos.length > 0);
+          }
+          return e.event_type === filterCategory;
+        });
 
   const availableQuickCategories = ORDERED_EVENT_TYPES.filter((cat) => {
     if (
@@ -307,11 +327,38 @@ export function DailyDashboardAndTimeline({
     }
   }
 
+  async function handleConfirmDeletePhoto(photoId: string) {
+    setDeletingPhotoId(photoId);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { error } = await supabase.rpc("soft_delete_event_photo", {
+        p_photo_id: photoId,
+      });
+      if (error) {
+        onFeedback("error", translateAuthError(error.message));
+        return;
+      }
+      setConfirmDeletePhotoId(null);
+      setLightboxPhoto(null);
+      onFeedback(
+        "success",
+        "Foto removida do diário (auditoria preservada conforme LGPD).",
+      );
+      router.refresh();
+    } catch {
+      onFeedback("error", "Erro inesperado ao excluir a foto.");
+    } finally {
+      setDeletingPhotoId(null);
+    }
+  }
+
   function renderTimeline(list: TimelineEventRecord[]) {
     if (list.length === 0) {
       return (
         <div className="rounded-2xl border border-dashed border-[#dcd4c8] bg-[#faf7f2] p-5 text-center text-xs text-[#5a6772]">
-          Nenhum registro encontrado para esta data.
+          {filterCategory === "photos"
+            ? "Nenhuma foto privada registrada nesta data."
+            : "Nenhum registro encontrado para esta data."}
         </div>
       );
     }
@@ -329,6 +376,7 @@ export function DailyDashboardAndTimeline({
             permissions.canEditAnyEvent ||
             (ev.created_by === userId && permissions.canEditOwnEvents);
           const isConfirming = confirmDeleteId === ev.id;
+          const photos = ev.photos ?? [];
 
           return (
             <li
@@ -361,6 +409,39 @@ export function DailyDashboardAndTimeline({
                         Obs.: {ev.notes}
                       </p>
                     )}
+
+                    {photos.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {photos.map((photo) =>
+                          photo.signed_url ? (
+                            <button
+                              key={photo.id}
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeletePhotoId(null);
+                                setLightboxPhoto({
+                                  photo,
+                                  eventTitle: title,
+                                  occurredAt: ev.occurred_at,
+                                  authorDisplay,
+                                });
+                              }}
+                              aria-label={`Abrir foto privada de ${title}`}
+                              className="group relative h-16 w-16 cursor-pointer overflow-hidden rounded-xl border border-[#dcd4c8] bg-white shadow-2xs transition hover:border-[#2e6f6d]"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={photo.signed_url}
+                                alt={`Foto privada: ${title}`}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition group-hover:scale-105"
+                              />
+                            </button>
+                          ) : null,
+                        )}
+                      </div>
+                    )}
+
                     <p className="mt-1.5 text-[11px] text-[#5a6772]">
                       Registrado por{" "}
                       <strong className="text-[#1c2731]">{authorDisplay}</strong>{" "}
@@ -422,8 +503,17 @@ export function DailyDashboardAndTimeline({
       <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[#e6f2f1] text-base font-extrabold text-[#2e6f6d]">
-              {getInitials(selectedBaby.name)}
+            <div className="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#e6f2f1] text-base font-extrabold text-[#2e6f6d]">
+              {selectedBaby.avatar_signed_url ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={selectedBaby.avatar_signed_url}
+                  alt={`Foto de ${selectedBaby.name}`}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                getInitials(selectedBaby.name)
+              )}
             </div>
             <div className="min-w-0">
               <h1 className="truncate text-lg font-extrabold tracking-tight text-[#1c2731] sm:text-xl">
@@ -433,7 +523,7 @@ export function DailyDashboardAndTimeline({
               </h1>
               <p className="text-xs font-medium text-[#5a6772]">
                 {selectedBaby.birth_date
-                  ? `${formatBabyAgePtBr(selectedBaby.birth_date)} · Nasc. ${formatIsoDateBR(selectedBaby.birth_date)}`
+                  ? `${formatBabyAgePtBr(selectedBaby.birth_date, new Date(), timeZone)} · Nasc. ${formatIsoDateBR(selectedBaby.birth_date)}`
                   : "Rotina diária compartilhada"}
               </p>
             </div>
@@ -644,7 +734,7 @@ export function DailyDashboardAndTimeline({
             </div>
 
             {/* Filtros por categoria */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
               <button
                 type="button"
                 onClick={() => setFilterCategory("all")}
@@ -655,6 +745,17 @@ export function DailyDashboardAndTimeline({
                 }`}
               >
                 Todos
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterCategory("photos")}
+                className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  filterCategory === "photos"
+                    ? "bg-[#2e6f6d] text-white"
+                    : "border border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
+                }`}
+              >
+                📷 Fotos
               </button>
               {availableQuickCategories.map((cat) => {
                 const meta = EVENT_CATEGORY_META[cat];
@@ -684,12 +785,109 @@ export function DailyDashboardAndTimeline({
         <QuickEventSheet
           familyId={familyId}
           baby={selectedBaby}
+          userId={userId}
+          canUploadPhotos={canUploadPhotos}
           category={sheetCategory}
           timeZone={timeZone}
           activeSleep={activeSleep}
           onClose={() => setSheetCategory(null)}
           onFeedback={onFeedback}
         />
+      )}
+
+      {/* LIGHTBOX PRIVADO PARA VISUALIZAÇÃO DE FOTO DO DIÁRIO */}
+      {lightboxPhoto && lightboxPhoto.photo.signed_url && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Visualizar foto privada"
+          onClick={() => {
+            setLightboxPhoto(null);
+            setConfirmDeletePhotoId(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#e9e2d8] px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[#1c2731]">
+                  {lightboxPhoto.eventTitle}
+                </p>
+                <p className="text-[11px] text-[#5a6772]">
+                  {formatDateTimeBR(lightboxPhoto.occurredAt, timeZone)} ·{" "}
+                  {lightboxPhoto.authorDisplay}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar foto"
+                onClick={() => {
+                  setLightboxPhoto(null);
+                  setConfirmDeletePhotoId(null);
+                }}
+                className="cursor-pointer rounded-xl border border-[#e9e2d8] px-3 py-1 text-xs font-bold text-[#5a6772] hover:bg-[#faf7f2]"
+              >
+                Fechar
+              </button>
+            </div>
+
+            <div className="flex max-h-[65vh] items-center justify-center bg-[#1c2731]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightboxPhoto.photo.signed_url}
+                alt={`Foto privada: ${lightboxPhoto.eventTitle}`}
+                className="max-h-[65vh] w-full object-contain"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+              <span className="text-[11px] text-[#5a6772]">
+                🔒 Link privado temporário · EXIF/GPS removido
+              </span>
+
+              {(isAdmin || lightboxPhoto.photo.uploaded_by === userId) && (
+                <div>
+                  {confirmDeletePhotoId === lightboxPhoto.photo.id ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deletingPhotoId === lightboxPhoto.photo.id}
+                        onClick={() =>
+                          handleConfirmDeletePhoto(lightboxPhoto.photo.id)
+                        }
+                        className="cursor-pointer rounded-lg bg-red-700 px-3 py-1 font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                      >
+                        {deletingPhotoId === lightboxPhoto.photo.id
+                          ? "Excluindo..."
+                          : "Confirmar exclusão"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePhotoId(null)}
+                        className="cursor-pointer rounded-lg border border-[#dcd4c8] bg-white px-2.5 py-1 font-semibold text-[#1c2731]"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDeletePhotoId(lightboxPhoto.photo.id)
+                      }
+                      className="cursor-pointer rounded-lg border border-red-200 bg-white px-2.5 py-1 font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      Excluir foto
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

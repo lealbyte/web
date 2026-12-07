@@ -172,11 +172,13 @@ export function formatIsoDateBR(isoDate: string): string {
 }
 
 /**
- * Calcula descrição detalhada de idade em pt-BR ("meses e dias" ou "anos, meses e dias").
+ * Calcula descrição detalhada de idade em pt-BR ("meses e dias" ou "anos, meses e dias")
+ * respeitando o fuso horário configurado da família.
  */
 export function formatBabyAgePtBr(
   birthDateIso: string,
   referenceDate: Date = new Date(),
+  timeZone: string = DEFAULT_TIMEZONE,
 ): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDateIso);
   if (!match) {
@@ -186,9 +188,10 @@ export function formatBabyAgePtBr(
   const birthMonth = Number(match[2]) - 1;
   const birthDay = Number(match[3]);
 
-  const refYear = referenceDate.getUTCFullYear();
-  const refMonth = referenceDate.getUTCMonth();
-  const refDay = referenceDate.getUTCDate();
+  const localTodayKey = getLocalDateKey(referenceDate.toISOString(), timeZone);
+  const [refYear = birthYear, refMonthOneBased = birthMonth + 1, refDay = birthDay] =
+    localTodayKey.split("-").map(Number);
+  const refMonth = refMonthOneBased - 1;
 
   const birthUtc = Date.UTC(birthYear, birthMonth, birthDay);
   const refUtc = Date.UTC(refYear, refMonth, refDay);
@@ -248,4 +251,16 @@ export function buildPrivateEventPhotoPath(params: {
   extension: "webp" | "jpg" | "png";
 }): string {
   return `families/${params.familyId}/babies/${params.babyId}/events/${params.eventId}/${params.photoId}.${params.extension}`;
+}
+
+/**
+ * Gera o caminho privado padronizado no Storage para foto de perfil do bebê.
+ */
+export function buildPrivateBabyAvatarPath(params: {
+  familyId: string;
+  babyId: string;
+  photoId: string;
+  extension: "webp" | "jpg" | "png";
+}): string {
+  return `families/${params.familyId}/babies/${params.babyId}/avatar/${params.photoId}.${params.extension}`;
 }

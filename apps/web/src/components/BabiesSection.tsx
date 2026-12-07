@@ -9,10 +9,15 @@ import {
 } from "@babycare/types";
 import { createBabySchema } from "@babycare/validation";
 import {
+  buildPrivateBabyAvatarPath,
   formatBabyAgePtBr,
   formatIsoDateBR,
   getInitials,
 } from "@babycare/domain";
+import {
+  PRIVATE_MEDIA_BUCKET,
+  preparePrivateImageForUpload,
+} from "@/lib/imagePrep";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -20,6 +25,7 @@ interface BabiesSectionProps {
   familyId: string;
   userId: string;
   canManageBabies: boolean;
+  timeZone: string;
   babies: BabyRecord[];
   activeBabyId: string | null;
   onSelectBaby: (babyId: string) => void;
@@ -30,6 +36,7 @@ export function BabiesSection({
   familyId,
   userId,
   canManageBabies,
+  timeZone,
   babies,
   activeBabyId,
   onSelectBaby,
@@ -50,6 +57,7 @@ export function BabiesSection({
 
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [busyBabyId, setBusyBabyId] = useState<string | null>(null);
+  const [uploadingAvatarId, setUploadingAvatarId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
   async function handleCreateBaby(event: FormEvent<HTMLFormElement>) {
@@ -143,6 +151,59 @@ export function BabiesSection({
     }
   }
 
+  async function handleAvatarUpload(baby: BabyRecord, file: File | null) {
+    if (!file) return;
+    setUploadingAvatarId(baby.id);
+    try {
+      const prepared = await preparePrivateImageForUpload(file, 800);
+      const photoId = crypto.randomUUID();
+      const storagePath = buildPrivateBabyAvatarPath({
+        familyId,
+        babyId: baby.id,
+        photoId,
+        extension: prepared.extension,
+      });
+
+      const supabase = createBrowserSupabaseClient();
+      const { error: uploadError } = await supabase.storage
+        .from(PRIVATE_MEDIA_BUCKET)
+        .upload(storagePath, prepared.blob, {
+          contentType: prepared.mimeType,
+          upsert: false,
+        });
+
+      if (uploadError) {
+        onFeedback("error", translateAuthError(uploadError.message));
+        return;
+      }
+
+      const { error: updateError } = await supabase
+        .from("babies")
+        .update({ avatar_storage_path: storagePath })
+        .eq("id", baby.id);
+
+      if (updateError) {
+        onFeedback("error", translateAuthError(updateError.message));
+        return;
+      }
+
+      onFeedback(
+        "success",
+        `Foto privada de ${baby.name} atualizada (EXIF/GPS removidos antes do envio).`,
+      );
+      router.refresh();
+    } catch (err) {
+      onFeedback(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "Erro inesperado ao enviar a foto do bebê.",
+      );
+    } finally {
+      setUploadingAvatarId(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
@@ -164,6 +225,7 @@ export function BabiesSection({
             {activeBabies.map((baby) => {
               const isSelected = baby.id === activeBabyId;
               const isConfirmingArchive = confirmArchiveId === baby.id;
+              const isUploadingAvatar = uploadingAvatarId === baby.id;
               return (
                 <li
                   key={baby.id}
@@ -175,8 +237,17 @@ export function BabiesSection({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#e6f2f1] text-sm font-extrabold text-[#2e6f6d]">
-                        {getInitials(baby.name)}
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#e6f2f1] text-sm font-extrabold text-[#2e6f6d]">
+                        {baby.avatar_signed_url ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={baby.avatar_signed_url}
+                            alt={`Foto de ${baby.name}`}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          getInitials(baby.name)
+                        )}
                       </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -196,8 +267,12 @@ export function BabiesSection({
                         </div>
                         {baby.birth_date && (
                           <p className="mt-1 text-xs text-[#5a6772]">
-                            {formatBabyAgePtBr(baby.birth_date)} · Nasc.{" "}
-                            {formatIsoDateBR(baby.birth_date)}
+                            {formatBabyAgePtBr(
+                              baby.birth_date,
+                              new Date(),
+                              timeZone,
+                            )}{" "}
+                            · Nasc. {formatIsoDateBR(baby.birth_date)}
                             {baby.sex && baby.sex !== "unspecified"
                               ? ` · ${BABY_SEX_LABELS_PT_BR[baby.sex]}`
                               : ""}
@@ -223,7 +298,7 @@ export function BabiesSection({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {!isSelected && (
                         <button
                           type="button"
@@ -232,6 +307,23 @@ export function BabiesSection({
                         >
                           Selecionar
                         </button>
+                      )}
+                      {canManageBabies && (
+                        <label className="cursor-pointer rounded-xl border border-[#2e6f6d]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#2e6f6d] hover:bg-[#e6f2f1]">
+                          {isUploadingAvatar ? "Enviando..." : "📷 Foto"}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            disabled={isUploadingAvatar}
+                            aria-label={`Enviar foto privada de ${baby.name}`}
+                            className="sr-only"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] ?? null;
+                              e.target.value = "";
+                              void handleAvatarUpload(baby, file);
+                            }}
+                          />
+                        </label>
                       )}
                       {canManageBabies && (
                         <button

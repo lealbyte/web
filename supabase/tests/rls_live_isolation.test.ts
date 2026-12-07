@@ -344,7 +344,98 @@ describe.skipIf(!shouldRun)(
       expect(babaHiddenHealth.error).toBeNull();
       expect(babaHiddenHealth.data).toEqual([]);
 
-      // 7. Pai A revoga acesso da Babá A -> bloqueio imediato
+      // 6.3 Etapa 4A — Storage privado, URL assinada curta, testes negativos e soft delete de foto
+      const tinyPng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const feedEventId = feedRes.data as string;
+      const photoId = crypto.randomUUID();
+      const validPhotoPath = `families/${famAId}/babies/${baby1Id}/events/${feedEventId}/${photoId}.png`;
+
+      // Babá A envia foto privada para Bebê 1 autorizado
+      const uploadOk = await clientBabaA.storage
+        .from("baby-private-media")
+        .upload(validPhotoPath, tinyPng, {
+          contentType: "image/png",
+          upsert: false,
+        });
+      expect(uploadOk.error).toBeNull();
+
+      const photoRowRes = await clientBabaA
+        .from("event_photos")
+        .insert({
+          id: photoId,
+          family_id: famAId,
+          baby_id: baby1Id,
+          event_id: feedEventId,
+          storage_path: validPhotoPath,
+          mime_type: "image/png",
+          size_bytes: tinyPng.byteLength,
+          uploaded_by: babaAId,
+        })
+        .select("id")
+        .single();
+      expect(photoRowRes.error).toBeNull();
+
+      // Pai A gera URL assinada curta (5s) e baixa HTTP 200
+      const signedOk = await clientPaiA.storage
+        .from("baby-private-media")
+        .createSignedUrl(validPhotoPath, 5);
+      expect(signedOk.error).toBeNull();
+      expect(signedOk.data?.signedUrl).toBeTruthy();
+      const fetchOk = await fetch(signedOk.data!.signedUrl);
+      expect(fetchOk.status).toBe(200);
+
+      // TESTE NEGATIVO: Pai B (outra família) NÃO consegue gerar URL assinada da foto da Família A
+      const signedLeak = await clientPaiB.storage
+        .from("baby-private-media")
+        .createSignedUrl(validPhotoPath, 60);
+      expect(signedLeak.error).not.toBeNull();
+
+      // TESTE NEGATIVO: Babá A NÃO consegue subir foto para Bebê 2 (não autorizado)
+      const forbiddenPath = `families/${famAId}/babies/${baby2Id}/events/${feedEventId}/${crypto.randomUUID()}.png`;
+      const uploadForbidden = await clientBabaA.storage
+        .from("baby-private-media")
+        .upload(forbiddenPath, tinyPng, {
+          contentType: "image/png",
+          upsert: false,
+        });
+      expect(uploadForbidden.error).not.toBeNull();
+
+      // TESTE NEGATIVO: URL assinada expirada (1s) deixa de funcionar após expirar
+      const shortSigned = await clientPaiA.storage
+        .from("baby-private-media")
+        .createSignedUrl(validPhotoPath, 1);
+      expect(shortSigned.error).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      const fetchExpired = await fetch(shortSigned.data!.signedUrl);
+      expect(fetchExpired.ok).toBe(false);
+
+      // Soft delete de foto preserva histórico em auditoria e oculta da leitura normal
+      const photo2Id = crypto.randomUUID();
+      const photo2Path = `families/${famAId}/babies/${baby1Id}/events/${feedEventId}/${photo2Id}.png`;
+      const upload2 = await clientPaiA.storage
+        .from("baby-private-media")
+        .upload(photo2Path, tinyPng, { contentType: "image/png" });
+      expect(upload2.error).toBeNull();
+      const row2 = await clientPaiA.from("event_photos").insert({
+        id: photo2Id,
+        family_id: famAId,
+        baby_id: baby1Id,
+        event_id: feedEventId,
+        storage_path: photo2Path,
+        mime_type: "image/png",
+        size_bytes: tinyPng.byteLength,
+        uploaded_by: paiAId,
+      });
+      expect(row2.error).toBeNull();
+      const softDeletePhoto = await clientPaiA.rpc("soft_delete_event_photo", {
+        p_photo_id: photo2Id,
+      });
+      expect(softDeletePhoto.error).toBeNull();
+
+      // 7. Pai A revoga acesso da Babá A -> bloqueio imediato no banco E no Storage
       const revokeRes = await clientPaiA.rpc("revoke_family_member", {
         p_family_member_id: babaMemberId,
       });
@@ -355,6 +446,12 @@ describe.skipIf(!shouldRun)(
         .select("id")
         .eq("id", famAId);
       expect(babaAfterRevoke.data).toEqual([]);
+
+      // TESTE NEGATIVO: Babá A revogada perde imediatamente acesso até à foto que ela mesma subiu
+      const revokedSigned = await clientBabaA.storage
+        .from("baby-private-media")
+        .createSignedUrl(validPhotoPath, 60);
+      expect(revokedSigned.error).not.toBeNull();
 
       // Autoria da Babá A e auditoria permanecem preservadas após revogação
       const eventAuthorPreserved = await clientPaiA
@@ -370,6 +467,6 @@ describe.skipIf(!shouldRun)(
         .eq("family_id", famAId);
       expect(auditCheck.error).toBeNull();
       expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(8);
-    });
+    }, 30_000);
   },
 );
