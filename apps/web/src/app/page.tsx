@@ -59,11 +59,9 @@ export default async function HomePage() {
               </span>
             </div>
 
-            {/* Destaque visual com o símbolo oficial centralizado sobre fundo #FFFDFC */}
-            <div className="mt-6 flex items-center justify-center rounded-[24px] bg-gradient-to-r from-[#F3EEFF] via-[#FFFDFC] to-[#FFF1F2] py-6 ring-1 ring-[#F1F5F9]">
-              <div className="flex h-28 w-28 items-center justify-center rounded-[30px] bg-[#FFFDFC] p-3 shadow-[0_12px_28px_-10px_rgba(124,58,237,0.22)] ring-1 ring-[#F1F5F9]">
-                <BrandIcon size={96} priority alt="Símbolo oficial BabyCare" />
-              </div>
+            {/* Destaque visual com o símbolo oficial centralizado sem borda */}
+            <div className="mt-6 flex items-center justify-center rounded-[24px] bg-gradient-to-r from-[#F3EEFF] via-[#FFFDFC] to-[#FFF1F2] py-6">
+              <BrandIcon size={104} priority alt="Símbolo oficial BabyCare" />
             </div>
 
             <h1 className="mt-6 text-2xl font-extrabold leading-tight tracking-tight text-[#172554] sm:text-3xl">

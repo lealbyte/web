@@ -26,7 +26,7 @@ export function BrandIcon({
       width={size}
       height={size}
       priority={priority}
-      className={`shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(23,37,84,0.10)] ${className}`}
+      className={`shrink-0 object-contain ${className}`}
     />
   );
 }
