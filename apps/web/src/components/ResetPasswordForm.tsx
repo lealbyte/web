@@ -1,10 +1,12 @@
 "use client";
 
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { resetPasswordSchema } from "@babycare/validation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
+import { FORM_INPUT_CLASS, FormField } from "@/components/ui";
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -53,28 +55,34 @@ export function ResetPasswordForm() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+          className="flex items-start gap-2 rounded-2xl border border-red-200 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-red-900"
         >
-          {error}
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
       {done && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900"
+          className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-medium text-emerald-900"
         >
-          Senha atualizada com sucesso! Redirecionando para o painel...
+          <CheckCircle2
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]"
+          />
+          <span>
+            Senha atualizada com sucesso! Redirecionando para o painel...
+          </span>
         </div>
       )}
 
-      <div>
-        <label
-          htmlFor="password"
-          className="block text-sm font-medium text-[#1f2933]"
-        >
-          Nova senha (mínimo de 8 caracteres)
-        </label>
+      <FormField
+        id="password"
+        label="Nova senha"
+        required
+        helperText="Mínimo de 8 caracteres."
+      >
         <input
           id="password"
           name="password"
@@ -83,17 +91,11 @@ export function ResetPasswordForm() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d] focus:ring-2 focus:ring-[#2e6f6d]/20"
+          className={FORM_INPUT_CLASS}
         />
-      </div>
+      </FormField>
 
-      <div>
-        <label
-          htmlFor="confirmPassword"
-          className="block text-sm font-medium text-[#1f2933]"
-        >
-          Confirmar nova senha
-        </label>
+      <FormField id="confirmPassword" label="Confirmar nova senha" required>
         <input
           id="confirmPassword"
           name="confirmPassword"
@@ -102,14 +104,14 @@ export function ResetPasswordForm() {
           required
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
-          className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d] focus:ring-2 focus:ring-[#2e6f6d]/20"
+          className={FORM_INPUT_CLASS}
         />
-      </div>
+      </FormField>
 
       <button
         type="submit"
         disabled={loading}
-        className="w-full cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:cursor-not-allowed disabled:opacity-60"
+        className="min-h-12 w-full cursor-pointer rounded-2xl bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? "Salvando..." : "Salvar nova senha"}
       </button>

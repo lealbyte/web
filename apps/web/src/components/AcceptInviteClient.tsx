@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertCircle, Clock, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -31,14 +32,17 @@ export function AcceptInviteClient({
       <div className="space-y-4">
         <div
           role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+          className="flex items-start gap-2 rounded-2xl border border-[#FEF08A] bg-[#FEFCE8] p-4 text-xs font-medium text-amber-950"
         >
-          Este link de convite não foi encontrado ou está incompleto. Solicite
-          um novo convite ao responsável administrador da família.
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Este link de convite não foi encontrado ou está incompleto. Solicite
+            um novo convite ao responsável administrador da família.
+          </span>
         </div>
         <Link
           href="/entrar"
-          className="block w-full rounded-xl bg-[#2e6f6d] px-4 py-3 text-center text-sm font-semibold text-white hover:bg-[#245957]"
+          className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white hover:bg-[#6D28D9]"
         >
           Ir para entrar
         </Link>
@@ -66,7 +70,9 @@ export function AcceptInviteClient({
 
       const accepted = Array.isArray(data) ? data[0] : data;
       const familyId = accepted?.family_id as string | undefined;
-      router.push(familyId ? `/app?familia=${encodeURIComponent(familyId)}` : "/app");
+      router.push(
+        familyId ? `/app?familia=${encodeURIComponent(familyId)}` : "/app",
+      );
       router.refresh();
     } catch {
       setError("Erro inesperado ao aceitar o convite. Tente novamente.");
@@ -77,73 +83,101 @@ export function AcceptInviteClient({
 
   return (
     <div className="space-y-5">
-      <dl className="space-y-3 rounded-xl border border-[#e5e0d8] bg-[#faf8f5] p-4 text-sm">
-        <div>
-          <dt className="text-xs font-medium text-[#52606d]">Família</dt>
-          <dd className="mt-0.5 font-semibold text-[#1f2933]">
-            {preview.family_name}
-          </dd>
+      <dl className="space-y-3 rounded-[20px] border border-[#DDD6FE] bg-[#F5F3FF] p-4 text-sm">
+        <div className="flex items-start gap-2.5">
+          <Users
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#7C3AED]"
+          />
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+              Família
+            </dt>
+            <dd className="mt-0.5 font-bold text-[#172554]">
+              {preview.family_name}
+            </dd>
+          </div>
         </div>
-        <div>
-          <dt className="text-xs font-medium text-[#52606d]">Papel concedido</dt>
-          <dd className="mt-0.5 font-semibold text-[#2e6f6d]">
-            {FAMILY_ROLE_LABELS_PT_BR[preview.role]}
-          </dd>
+        <div className="flex items-start gap-2.5">
+          <ShieldCheck
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#7C3AED]"
+          />
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+              Papel concedido
+            </dt>
+            <dd className="mt-0.5 font-bold text-[#6D28D9]">
+              {FAMILY_ROLE_LABELS_PT_BR[preview.role]}
+            </dd>
+          </div>
         </div>
-        <div>
-          <dt className="text-xs font-medium text-[#52606d]">
+        <div className="pl-6.5">
+          <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
             E-mail convidado
           </dt>
-          <dd className="mt-0.5 font-mono text-xs text-[#1f2933]">
+          <dd className="mt-0.5 font-mono text-xs text-[#172554]">
             {preview.invited_email_masked}
           </dd>
         </div>
-        <div>
-          <dt className="text-xs font-medium text-[#52606d]">Validade</dt>
-          <dd className="mt-0.5 text-xs text-[#52606d]">
-            {formatDateTimeBR(preview.expires_at, DEFAULT_TIMEZONE)} (horário de
-            Brasília)
-          </dd>
+        <div className="flex items-start gap-2.5">
+          <Clock
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]"
+          />
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+              Validade
+            </dt>
+            <dd className="mt-0.5 text-xs tabular-nums text-[#64748B]">
+              {formatDateTimeBR(preview.expires_at, DEFAULT_TIMEZONE)} (horário
+              de Brasília)
+            </dd>
+          </div>
         </div>
       </dl>
 
       {!isActionable && (
         <div
           role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900"
+          className="flex items-start gap-2 rounded-2xl border border-[#FEF08A] bg-[#FEFCE8] p-3.5 text-xs font-medium text-amber-950"
         >
-          {preview.status === "accepted"
-            ? "Este convite já foi aceito anteriormente."
-            : preview.status === "revoked"
-              ? "Este convite foi revogado pelo administrador da família."
-              : "Este convite expirou. Peça um novo convite ao administrador da família."}
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            {preview.status === "accepted"
+              ? "Este convite já foi aceito anteriormente."
+              : preview.status === "revoked"
+                ? "Este convite foi revogado pelo administrador da família."
+                : "Este convite expirou. Peça um novo convite ao administrador da família."}
+          </span>
         </div>
       )}
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800"
+          className="flex items-start gap-2 rounded-2xl border border-red-200 bg-[#FEF2F2] p-3.5 text-xs font-medium text-red-900"
         >
-          {error}
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
       {isActionable && !currentUserEmail && (
         <div className="space-y-3">
-          <p className="text-sm text-[#52606d]">
+          <p className="text-xs leading-relaxed text-[#64748B]">
             Para aceitar o convite com segurança, entre ou crie sua conta
             utilizando exatamente o e-mail convidado.
           </p>
           <Link
             href={`/entrar?next=${encodeURIComponent(invitePath)}`}
-            className="block w-full rounded-xl bg-[#2e6f6d] px-4 py-3 text-center text-sm font-semibold text-white hover:bg-[#245957]"
+            className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] hover:bg-[#6D28D9]"
           >
             Entrar com minha conta
           </Link>
           <Link
             href={`/cadastro?next=${encodeURIComponent(invitePath)}`}
-            className="block w-full rounded-xl border border-[#2e6f6d] bg-white px-4 py-3 text-center text-sm font-semibold text-[#2e6f6d] hover:bg-[#e6f2f1]"
+            className="flex min-h-12 w-full items-center justify-center rounded-2xl border border-[#DDD6FE] bg-[#F3EEFF] px-4 py-3 text-sm font-bold text-[#6D28D9] hover:bg-[#EDE9FE]"
           >
             Criar minha conta
           </Link>
@@ -152,17 +186,19 @@ export function AcceptInviteClient({
 
       {isActionable && currentUserEmail && (
         <div className="space-y-3">
-          <p className="text-xs text-[#52606d]">
+          <p className="text-xs text-[#64748B]">
             Conectado como{" "}
-            <strong className="text-[#1f2933]">{currentUserEmail}</strong>.
+            <strong className="text-[#172554]">{currentUserEmail}</strong>.
           </p>
           <button
             type="button"
             disabled={loading}
             onClick={handleAccept}
-            className="w-full cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-12 w-full cursor-pointer rounded-2xl bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Confirmando acesso..." : "Aceitar convite e entrar na família"}
+            {loading
+              ? "Confirmando acesso..."
+              : "Aceitar convite e entrar na família"}
           </button>
         </div>
       )}

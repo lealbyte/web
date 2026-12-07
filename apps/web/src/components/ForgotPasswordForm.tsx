@@ -1,10 +1,12 @@
 "use client";
 
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { forgotPasswordSchema } from "@babycare/validation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
+import { FORM_INPUT_CLASS, FormField } from "@/components/ui";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -49,29 +51,30 @@ export function ForgotPasswordForm() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+          className="flex items-start gap-2 rounded-2xl border border-red-200 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-red-900"
         >
-          {error}
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
       {sent && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900"
+          className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-medium text-emerald-900"
         >
-          Se este e-mail estiver cadastrado, enviamos um link seguro para você
-          definir uma nova senha. Verifique sua caixa de entrada e spam.
+          <CheckCircle2
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]"
+          />
+          <span>
+            Se este e-mail estiver cadastrado, enviamos um link seguro para você
+            definir uma nova senha. Verifique sua caixa de entrada e spam.
+          </span>
         </div>
       )}
 
-      <div>
-        <label
-          htmlFor="email"
-          className="block text-sm font-medium text-[#1f2933]"
-        >
-          E-mail cadastrado
-        </label>
+      <FormField id="email" label="E-mail cadastrado" required>
         <input
           id="email"
           name="email"
@@ -81,22 +84,22 @@ export function ForgotPasswordForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="voce@exemplo.com"
-          className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d] focus:ring-2 focus:ring-[#2e6f6d]/20"
+          className={FORM_INPUT_CLASS}
         />
-      </div>
+      </FormField>
 
       <button
         type="submit"
         disabled={loading}
-        className="w-full cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:cursor-not-allowed disabled:opacity-60"
+        className="min-h-12 w-full cursor-pointer rounded-2xl bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? "Enviando..." : "Enviar link de recuperação"}
       </button>
 
-      <p className="pt-2 text-center text-sm text-[#52606d]">
+      <p className="pt-2 text-center text-sm text-[#64748B]">
         <Link
           href="/entrar"
-          className="font-semibold text-[#2e6f6d] hover:underline"
+          className="font-bold text-[#7C3AED] hover:underline"
         >
           Voltar para entrar
         </Link>

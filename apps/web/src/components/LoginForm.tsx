@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -8,6 +9,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 import { getSafeInternalRedirect } from "@/lib/redirect";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
+import { FORM_INPUT_CLASS, FormField } from "@/components/ui";
 
 interface LoginFormProps {
   nextPath?: string;
@@ -57,95 +59,96 @@ export function LoginForm({ nextPath, initialError }: LoginFormProps) {
 
   return (
     <div className="space-y-4">
-      <GoogleAuthButton nextPath={safeNext} label="Entrar com Google" />
+      <GoogleAuthButton nextPath={safeNext} label="Continuar com Google" />
 
       <div className="relative flex items-center py-1" aria-hidden="true">
-        <div className="flex-grow border-t border-[#e5e0d8]" />
-        <span className="mx-3 text-xs font-medium text-[#52606d]">
-          ou com e-mail e senha
+        <div className="flex-grow border-t border-[#E2E8F0]" />
+        <span className="mx-3 text-xs font-medium text-[#64748B]">
+          ou entrar com e-mail
         </span>
-        <div className="flex-grow border-t border-[#e5e0d8]" />
+        <div className="flex-grow border-t border-[#E2E8F0]" />
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-        >
-          {error}
-        </div>
-      )}
-
-      <div>
-        <label
-          htmlFor="email"
-          className="block text-sm font-medium text-[#1f2933]"
-        >
-          E-mail
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="voce@exemplo.com"
-          className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d] focus:ring-2 focus:ring-[#2e6f6d]/20"
-        />
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between">
-          <label
-            htmlFor="password"
-            className="block text-sm font-medium text-[#1f2933]"
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl border border-red-200 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-red-900"
           >
-            Senha
-          </label>
+            <AlertCircle
+              aria-hidden="true"
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <FormField id="email" label="E-mail" required>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="voce@exemplo.com"
+            className={FORM_INPUT_CLASS}
+          />
+        </FormField>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="password"
+              className="block text-xs font-semibold text-[#172554]"
+            >
+              Senha
+              <span aria-hidden="true" className="ml-0.5 text-[#FB7185]">
+                *
+              </span>
+            </label>
+            <Link
+              href="/recuperar-senha"
+              className="text-xs font-bold text-[#7C3AED] hover:underline"
+            >
+              Esqueci minha senha
+            </Link>
+          </div>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Sua senha"
+            className={FORM_INPUT_CLASS}
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="min-h-12 w-full cursor-pointer rounded-2xl bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {loading ? "Entrando..." : "Entrar"}
+        </button>
+
+        <p className="pt-2 text-center text-sm text-[#64748B]">
+          Ainda não tem conta?{" "}
           <Link
-            href="/recuperar-senha"
-            className="text-xs font-medium text-[#2e6f6d] hover:underline"
+            href={
+              nextPath
+                ? `/cadastro?next=${encodeURIComponent(safeNext)}`
+                : "/cadastro"
+            }
+            className="font-bold text-[#7C3AED] hover:underline"
           >
-            Esqueci minha senha
+            Criar conta
           </Link>
-        </div>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Sua senha"
-          className="mt-1.5 w-full rounded-xl border border-[#d6cfc4] bg-white px-3.5 py-2.5 text-sm text-[#1f2933] outline-none focus:border-[#2e6f6d] focus:ring-2 focus:ring-[#2e6f6d]/20"
-        />
-      </div>
-
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#245957] disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {loading ? "Entrando..." : "Entrar"}
-      </button>
-
-      <p className="pt-2 text-center text-sm text-[#52606d]">
-        Ainda não tem conta?{" "}
-        <Link
-          href={
-            nextPath
-              ? `/cadastro?next=${encodeURIComponent(safeNext)}`
-              : "/cadastro"
-          }
-          className="font-semibold text-[#2e6f6d] hover:underline"
-        >
-          Criar conta
-        </Link>
-      </p>
+        </p>
       </form>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
@@ -51,9 +52,10 @@ export function GoogleAuthButton({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+          className="flex items-start gap-2 rounded-2xl border border-red-200 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-red-900"
         >
-          {error}
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
@@ -61,7 +63,7 @@ export function GoogleAuthButton({
         type="button"
         disabled={loading}
         onClick={handleGoogleSignIn}
-        className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-[#d6cfc4] bg-white px-4 py-3 text-sm font-semibold text-[#1f2933] shadow-2xs transition hover:bg-[#faf8f5] disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 text-sm font-bold text-[#172554] shadow-2xs transition hover:border-[#A78BFA] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-60"
       >
         <svg
           aria-hidden="true"
