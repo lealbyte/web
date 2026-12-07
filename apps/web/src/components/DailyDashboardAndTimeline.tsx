@@ -1,11 +1,14 @@
 "use client";
 
 import {
+  Calendar,
   Camera,
   ChevronLeft,
   ChevronRight,
   Clock,
   Droplets,
+  Images,
+  List,
   Milk,
   Moon,
   ShieldCheck,
@@ -25,6 +28,7 @@ import {
   FEEDING_UNIT_LABELS_PT_BR,
   SLEEP_TYPE_LABELS_PT_BR,
   STOOL_CONSISTENCY_OPTIONS_PT_BR,
+  type AuditLogRecord,
   type BabyRecord,
   type EventPhotoView,
   type EventType,
@@ -45,6 +49,8 @@ import {
   sumCompletedSleepSeconds,
 } from "@babycare/domain";
 import { CATEGORY_TOKENS, ORDERED_CATEGORY_TYPES } from "@/design-system/tokens";
+import { EventDetailModal } from "@/components/EventDetailModal";
+import { PrivatePhotoGallery } from "@/components/PrivatePhotoGallery";
 import { ShiftHandoffCard } from "@/components/ShiftHandoffCard";
 import {
   ActivityQuickAction,
@@ -66,6 +72,8 @@ interface DailyDashboardAndTimelineProps {
   isAdmin: boolean;
   timeZone: string;
   events: TimelineEventRecord[];
+  auditLogs?: AuditLogRecord[];
+  initialDiaryView?: "timeline" | "gallery";
   onSelectBaby: (babyId: string) => void;
   onOpenTimeline: () => void;
   onOpenQuickSheet: (category: EventType) => void;
@@ -212,6 +220,8 @@ export function DailyDashboardAndTimeline({
   isAdmin,
   timeZone,
   events,
+  auditLogs = [],
+  initialDiaryView = "timeline",
   onSelectBaby,
   onOpenTimeline,
   onOpenQuickSheet,
@@ -221,9 +231,15 @@ export function DailyDashboardAndTimeline({
   const todayKey = getLocalDateKey(new Date().toISOString(), timeZone);
 
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
+  const [diaryView, setDiaryView] = useState<"timeline" | "gallery">(
+    initialDiaryView,
+  );
   const [filterCategory, setFilterCategory] = useState<
     EventType | "all" | "photos"
   >("all");
+  const [detailEvent, setDetailEvent] = useState<TimelineEventRecord | null>(
+    null,
+  );
   const [wakingUp, setWakingUp] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -241,6 +257,10 @@ export function DailyDashboardAndTimeline({
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
+    setDiaryView(initialDiaryView);
+  }, [initialDiaryView]);
+
+  useEffect(() => {
     setNowMs(Date.now());
     const timer = setInterval(() => {
       setNowMs(Date.now());
@@ -251,6 +271,11 @@ export function DailyDashboardAndTimeline({
   const activeSleep =
     events.find((e) => e.event_type === "sleep" && e.ended_at === null) ?? null;
   const latestEvent = events[0] ?? null;
+  const totalPhotosCount = events.reduce(
+    (sum, ev) =>
+      sum + (ev.photos ?? []).filter((p) => Boolean(p.signed_url)).length,
+    0,
+  );
 
   const todayEvents = events.filter(
     (e) => getLocalDateKey(e.occurred_at, timeZone) === todayKey,
@@ -444,6 +469,7 @@ export function DailyDashboardAndTimeline({
               canDelete={canDelete}
               isConfirmingDelete={confirmDeleteId === ev.id}
               isDeleting={deletingId === ev.id}
+              onOpenDetail={() => setDetailEvent(ev)}
               onToggleConfirmDelete={() =>
                 setConfirmDeleteId(confirmDeleteId === ev.id ? null : ev.id)
               }
@@ -756,120 +782,240 @@ export function DailyDashboardAndTimeline({
         />
       )}
 
-      {/* LINHA DO TEMPO DIÁRIA */}
+      {/* LINHA DO TEMPO DIÁRIA OU GALERIA PRIVADA (Telas 15 e 23) */}
       <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
         {mode === "home" ? (
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-extrabold text-[#172554]">
-                Últimas atividades · {formatIsoDateBR(todayKey)}
-              </h2>
-              <p className="text-xs text-[#64748B]">
-                Linha do tempo compartilhada de {selectedBaby.name}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenTimeline}
-              className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
-            >
-              <span>Ver diário</span>
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="mb-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-extrabold text-[#172554]">
-                Diário · {formatIsoDateBR(selectedDateKey)}
-                {selectedDateKey === todayKey ? " (Hoje)" : ""}
-              </h2>
-              <div className="flex items-center gap-1.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedDateKey((prev) => shiftDateKey(prev, -1))
-                  }
-                  className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-semibold text-[#172554] transition hover:bg-white"
-                >
-                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                  <span>Anterior</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDateKey(todayKey)}
-                  className={`min-h-10 cursor-pointer rounded-xl px-3.5 font-bold transition ${
-                    selectedDateKey === todayKey
-                      ? "bg-[#7C3AED] text-white"
-                      : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#172554]"
-                  }`}
-                >
-                  Hoje
-                </button>
-                <button
-                  type="button"
-                  disabled={selectedDateKey >= todayKey}
-                  onClick={() =>
-                    setSelectedDateKey((prev) => shiftDateKey(prev, 1))
-                  }
-                  className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-semibold text-[#172554] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span>Próximo</span>
-                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                </button>
+          <>
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#172554]">
+                  Últimas atividades · {formatIsoDateBR(todayKey)}
+                </h2>
+                <p className="text-xs text-[#64748B]">
+                  Linha do tempo compartilhada de {selectedBaby.name}
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={onOpenTimeline}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
+              >
+                <span>Ver diário</span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+            {renderTimeline(visibleEvents)}
+          </>
+        ) : (
+          <div className="space-y-4">
+            {/* Alternância Linha do tempo vs Galeria privada */}
+            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#F3EEFF] p-1">
+              <button
+                type="button"
+                aria-pressed={diaryView === "timeline"}
+                onClick={() => setDiaryView("timeline")}
+                className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition ${
+                  diaryView === "timeline"
+                    ? "bg-[#7C3AED] text-white shadow-xs"
+                    : "text-[#5B21B6] hover:bg-white/60"
+                }`}
+              >
+                <List aria-hidden="true" className="h-4 w-4" />
+                <span>Linha do tempo</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={diaryView === "gallery"}
+                onClick={() => setDiaryView("gallery")}
+                className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition ${
+                  diaryView === "gallery"
+                    ? "bg-[#7C3AED] text-white shadow-xs"
+                    : "text-[#5B21B6] hover:bg-white/60"
+                }`}
+              >
+                <Images aria-hidden="true" className="h-4 w-4" />
+                <span>Galeria privada ({totalPhotosCount})</span>
+              </button>
             </div>
 
-            {/* Filtros por categoria com ícones Lucide */}
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setFilterCategory("all")}
-                className={`min-h-9 shrink-0 cursor-pointer rounded-full px-3.5 text-xs font-bold transition ${
-                  filterCategory === "all"
-                    ? "bg-[#7C3AED] text-white"
-                    : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
-                }`}
-              >
-                Todos
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterCategory("photos")}
-                className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
-                  filterCategory === "photos"
-                    ? "bg-[#7C3AED] text-white"
-                    : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
-                }`}
-              >
-                <Camera aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Fotos</span>
-              </button>
-              {availableQuickCategories.map((cat) => {
-                const token = CATEGORY_TOKENS[cat];
-                const active = filterCategory === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setFilterCategory(cat)}
-                    className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
-                      active
-                        ? "bg-[#7C3AED] text-white"
-                        : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
-                    }`}
-                  >
-                    <CategoryIcon type={cat} className="h-3.5 w-3.5" />
-                    <span>{token.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {diaryView === "gallery" ? (
+              <PrivatePhotoGallery
+                babyName={selectedBaby.nickname || selectedBaby.name}
+                timeZone={timeZone}
+                events={events}
+                canUploadPhotos={
+                  permissions.canCreateEvents &&
+                  (isAdmin || permissions.canUploadPhotos)
+                }
+                onOpenPhoto={(item) => {
+                  setConfirmDeletePhotoId(null);
+                  setLightboxPhoto({
+                    photo: item.photo,
+                    eventTitle: item.eventTitle,
+                    occurredAt: item.event.occurred_at,
+                    authorDisplay: item.authorDisplay,
+                  });
+                }}
+                onRegisterWithPhoto={() => onOpenQuickSheet("activity")}
+              />
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-extrabold text-[#172554]">
+                        Diário · {formatIsoDateBR(selectedDateKey)}
+                        {selectedDateKey === todayKey ? " (Hoje)" : ""}
+                      </h2>
+                      <p className="text-[11px] font-medium text-[#64748B]">
+                        {visibleEvents.length}{" "}
+                        {visibleEvents.length === 1
+                          ? "registro exibido"
+                          : "registros exibidos"}{" "}
+                        · toque em qualquer item para ver detalhes
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedDateKey((prev) => shiftDateKey(prev, -1))
+                        }
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-semibold text-[#172554] transition hover:bg-white"
+                      >
+                        <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                        <span>Anterior</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDateKey(todayKey)}
+                        className={`min-h-10 cursor-pointer rounded-xl px-3.5 font-bold transition ${
+                          selectedDateKey === todayKey
+                            ? "bg-[#7C3AED] text-white"
+                            : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#172554]"
+                        }`}
+                      >
+                        Hoje
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedDateKey >= todayKey}
+                        onClick={() =>
+                          setSelectedDateKey((prev) => shiftDateKey(prev, 1))
+                        }
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-semibold text-[#172554] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <span>Próximo</span>
+                        <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                      <label className="relative inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] px-2.5 font-semibold text-[#6D28D9]">
+                        <Calendar
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 shrink-0"
+                        />
+                        <span className="sr-only">Escolher data no calendário</span>
+                        <input
+                          type="date"
+                          aria-label="Escolher data no calendário"
+                          max={todayKey}
+                          value={selectedDateKey}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setSelectedDateKey(e.target.value);
+                            }
+                          }}
+                          className="cursor-pointer bg-transparent text-xs font-bold text-[#6D28D9] outline-none"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Filtros por categoria com ícones Lucide */}
+                  <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setFilterCategory("all")}
+                      className={`min-h-9 shrink-0 cursor-pointer rounded-full px-3.5 text-xs font-bold transition ${
+                        filterCategory === "all"
+                          ? "bg-[#7C3AED] text-white"
+                          : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
+                      }`}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilterCategory("photos")}
+                      className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
+                        filterCategory === "photos"
+                          ? "bg-[#7C3AED] text-white"
+                          : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
+                      }`}
+                    >
+                      <Camera aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>Fotos</span>
+                    </button>
+                    {availableQuickCategories.map((cat) => {
+                      const token = CATEGORY_TOKENS[cat];
+                      const active = filterCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setFilterCategory(cat)}
+                          className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
+                            active
+                              ? "bg-[#7C3AED] text-white"
+                              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
+                          }`}
+                        >
+                          <CategoryIcon type={cat} className="h-3.5 w-3.5" />
+                          <span>{token.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {renderTimeline(visibleEvents)}
+              </>
+            )}
           </div>
         )}
-
-        {renderTimeline(visibleEvents)}
       </section>
+
+      {/* TELA 16 — MODAL DE DETALHE COMPLETO DO EVENTO */}
+      {detailEvent && (
+        <EventDetailModal
+          event={detailEvent}
+          babyName={selectedBaby.nickname || selectedBaby.name}
+          timeZone={timeZone}
+          isAdmin={isAdmin}
+          canDelete={
+            isAdmin ||
+            permissions.canEditAnyEvent ||
+            (detailEvent.created_by === userId && permissions.canEditOwnEvents)
+          }
+          isDeleting={deletingId === detailEvent.id}
+          auditLogs={auditLogs}
+          onClose={() => setDetailEvent(null)}
+          onConfirmDelete={handleConfirmDelete}
+          onOpenPhoto={(photo) => {
+            const { title } = describeEvent(detailEvent, timeZone);
+            const authorDisplay = detailEvent.author_relationship
+              ? `${detailEvent.author_relationship} (${detailEvent.author_name})`
+              : detailEvent.author_name;
+            setConfirmDeletePhotoId(null);
+            setLightboxPhoto({
+              photo,
+              eventTitle: title,
+              occurredAt: detailEvent.occurred_at,
+              authorDisplay,
+            });
+          }}
+        />
+      )}
 
       {/* LIGHTBOX PRIVADO PARA VISUALIZAÇÃO DE FOTO DO DIÁRIO */}
       {lightboxPhoto && lightboxPhoto.photo.signed_url && (

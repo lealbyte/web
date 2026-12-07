@@ -5,6 +5,7 @@ import {
   Bell,
   Clock,
   Droplets,
+  Images,
   Milk,
   Moon,
   Plus,
@@ -160,6 +161,9 @@ export function FamilyWorkspace({
     (n) => n.read_at === null,
   ).length;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [diaryInitialView, setDiaryInitialView] = useState<
+    "timeline" | "gallery"
+  >("timeline");
   const [deviceTimezone, setDeviceTimezone] = useState<string | null>(null);
   const [exportingLgpd, setExportingLgpd] = useState(false);
 
@@ -769,8 +773,13 @@ export function FamilyWorkspace({
             isAdmin={isAdmin}
             timeZone={displayTimezone}
             events={timelineEvents}
+            auditLogs={auditLogs}
+            initialDiaryView={diaryInitialView}
             onSelectBaby={handleBabySwitch}
-            onOpenTimeline={() => setActiveNav("timeline")}
+            onOpenTimeline={() => {
+              setDiaryInitialView("timeline");
+              setActiveNav("timeline");
+            }}
             onOpenQuickSheet={(cat) => setQuickSheetCategory(cat)}
             onFeedback={handleFeedback}
           />
@@ -896,6 +905,19 @@ export function FamilyWorkspace({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                {activeMembership && selectedBaby && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiaryInitialView("gallery");
+                      setActiveNav("timeline");
+                    }}
+                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] px-3 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
+                  >
+                    <Images aria-hidden="true" className="h-4 w-4" />
+                    <span>Fotos e momentos</span>
+                  </button>
+                )}
                 {activeMembership && (
                   <button
                     type="button"
