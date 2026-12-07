@@ -6,9 +6,15 @@ interface AuthCardProps {
   title: string;
   subtitle: string;
   children: ReactNode;
+  afterCard?: ReactNode;
 }
 
-export function AuthCard({ title, subtitle, children }: AuthCardProps) {
+export function AuthCard({
+  title,
+  subtitle,
+  children,
+  afterCard,
+}: AuthCardProps) {
   return (
     <main className="min-h-screen bg-gradient-to-b from-[#F3EEFF]/70 via-[#FFFDFC] to-[#FFF1F2]/40 px-4 py-8 sm:py-12">
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md flex-col justify-between">
@@ -41,6 +47,8 @@ export function AuthCard({ title, subtitle, children }: AuthCardProps) {
             </p>
             <div className="mt-6">{children}</div>
           </section>
+
+          {afterCard}
         </div>
 
         <footer className="mt-8 rounded-[20px] border border-[#E2E8F0] bg-white/90 px-4 py-3 text-xs leading-relaxed text-[#64748B]">

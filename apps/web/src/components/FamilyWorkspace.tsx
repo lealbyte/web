@@ -11,6 +11,7 @@ import {
   Lock,
   Plus,
   ShieldCheck,
+  Smartphone,
   Syringe,
   TrendingUp,
   UserCog,
@@ -57,6 +58,7 @@ import { AppointmentsSection } from "@/components/AppointmentsSection";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
 import { GrowthSection } from "@/components/GrowthSection";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { NotificationsDrawer } from "@/components/NotificationsDrawer";
 import { QuickEventSheet } from "@/components/QuickEventSheet";
 import { ReportsSection } from "@/components/ReportsSection";
@@ -847,6 +849,21 @@ export function FamilyWorkspace({
                     <span>Notificações</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFamilySubTab("profile");
+                    window.requestAnimationFrame(() => {
+                      document
+                        .getElementById("instalar-app")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    });
+                  }}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] px-3 text-xs font-bold text-[#6D28D9] transition hover:bg-[#F3EEFF]"
+                >
+                  <Smartphone aria-hidden="true" className="h-4 w-4" />
+                  <span>Instalar app</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1814,6 +1831,8 @@ export function FamilyWorkspace({
                     </button>
                   </form>
                 </section>
+
+                <InstallAppBanner variant="settings" />
 
                 <section className="rounded-[24px] border border-[#DDD6FE] bg-[#FAF8FF] p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.04)] sm:p-6">
                   <div className="flex items-center gap-2.5">

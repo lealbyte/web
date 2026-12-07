@@ -1,4 +1,5 @@
 import { AuthCard } from "@/components/AuthCard";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { LoginForm } from "@/components/LoginForm";
 
 interface EntrarPageProps {
@@ -16,6 +17,7 @@ export default async function EntrarPage({ searchParams }: EntrarPageProps) {
     <AuthCard
       title="Entrar no BabyCare"
       subtitle="Acesse com sua conta individual para acompanhar ou registrar a rotina das famílias autorizadas."
+      afterCard={<InstallAppBanner variant="login" />}
     >
       <LoginForm nextPath={params.next} initialError={initialError} />
     </AuthCard>
