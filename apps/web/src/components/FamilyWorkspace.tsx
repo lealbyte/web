@@ -3,6 +3,7 @@
 import {
   Baby,
   Bell,
+  Calendar,
   ClipboardList,
   Clock,
   Download,
@@ -10,6 +11,8 @@ import {
   Lock,
   Plus,
   ShieldCheck,
+  Syringe,
+  TrendingUp,
   UserCog,
   Users,
 } from "lucide-react";
@@ -20,7 +23,10 @@ import {
   FAMILY_ROLE_LABELS_PT_BR,
   RELATIONSHIP_OPTIONS_PT_BR,
   type AuditLogRecord,
+  type BabyAppointmentRecord,
+  type BabyGrowthMeasurementRecord,
   type BabyRecord,
+  type BabyVaccineRecord,
   type EventType,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
@@ -47,12 +53,15 @@ import {
   getLocalDateKey,
 } from "@babycare/domain";
 import { ORDERED_CATEGORY_TYPES } from "@/design-system/tokens";
+import { AppointmentsSection } from "@/components/AppointmentsSection";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
+import { GrowthSection } from "@/components/GrowthSection";
 import { NotificationsDrawer } from "@/components/NotificationsDrawer";
 import { QuickEventSheet } from "@/components/QuickEventSheet";
 import { ReportsSection } from "@/components/ReportsSection";
 import { ShiftHandoffCard } from "@/components/ShiftHandoffCard";
+import { VaccinesSection } from "@/components/VaccinesSection";
 import {
   ActivitySelectorModal,
   AppShell,
@@ -83,6 +92,9 @@ interface FamilyWorkspaceProps {
   activeBabyId: string | null;
   memberBabyAccess: MemberBabyAccessRecord[];
   timelineEvents: TimelineEventRecord[];
+  appointments?: BabyAppointmentRecord[];
+  vaccines?: BabyVaccineRecord[];
+  growthMeasurements?: BabyGrowthMeasurementRecord[];
   members: FamilyMemberRecord[];
   invitations: FamilyInvitationRecord[];
   auditLogs: AuditLogRecord[];
@@ -124,6 +136,9 @@ export function FamilyWorkspace({
   activeBabyId,
   memberBabyAccess,
   timelineEvents,
+  appointments = [],
+  vaccines = [],
+  growthMeasurements = [],
   members,
   invitations,
   auditLogs,
@@ -250,7 +265,14 @@ export function FamilyWorkspace({
   );
 
   const [familySubTab, setFamilySubTab] = useState<
-    "babies" | "members" | "handoff" | "audit" | "profile"
+    | "babies"
+    | "members"
+    | "appointments"
+    | "vaccines"
+    | "growth"
+    | "handoff"
+    | "audit"
+    | "profile"
   >(selectedBaby ? "members" : activeMembership ? "babies" : "members");
 
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
@@ -842,7 +864,7 @@ export function FamilyWorkspace({
             </div>
 
             {/* Sub-abas da central Mais (somente funcionalidades reais liberadas) */}
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {activeMembership && (
                 <button
                   type="button"
@@ -853,8 +875,8 @@ export function FamilyWorkspace({
                       : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
                   }`}
                 >
-                  <Baby aria-hidden="true" className="h-4 w-4" />
-                  <span>Bebês ({activeBabies.length})</span>
+                  <Baby aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="truncate">Bebês ({activeBabies.length})</span>
                 </button>
               )}
 
@@ -867,9 +889,56 @@ export function FamilyWorkspace({
                     : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
                 }`}
               >
-                <Users aria-hidden="true" className="h-4 w-4" />
-                <span>Família</span>
+                <Users aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span className="truncate">Família</span>
               </button>
+
+              {activeMembership && selectedBaby && (
+                <button
+                  type="button"
+                  onClick={() => setFamilySubTab("appointments")}
+                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                    familySubTab === "appointments"
+                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                      : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                  }`}
+                >
+                  <Calendar aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="truncate">Consultas ({appointments.length})</span>
+                </button>
+              )}
+
+              {activeMembership &&
+                selectedBaby &&
+                (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setFamilySubTab("vaccines")}
+                      className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                        familySubTab === "vaccines"
+                          ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                      }`}
+                    >
+                      <Syringe aria-hidden="true" className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Vacinas ({vaccines.length})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFamilySubTab("growth")}
+                      className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                        familySubTab === "growth"
+                          ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                      }`}
+                    >
+                      <TrendingUp aria-hidden="true" className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Crescimento</span>
+                    </button>
+                  </>
+                )}
 
               {activeMembership && selectedBaby && (
                 <button
@@ -881,8 +950,8 @@ export function FamilyWorkspace({
                       : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
                   }`}
                 >
-                  <ClipboardList aria-hidden="true" className="h-4 w-4" />
-                  <span>Passagem de turno</span>
+                  <ClipboardList aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="truncate">Passagem de turno</span>
                 </button>
               )}
 
@@ -896,8 +965,8 @@ export function FamilyWorkspace({
                       : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
                   }`}
                 >
-                  <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-                  <span>Auditoria ({auditLogs.length})</span>
+                  <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="truncate">Auditoria ({auditLogs.length})</span>
                 </button>
               )}
 
@@ -910,11 +979,71 @@ export function FamilyWorkspace({
                     : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
                 }`}
               >
-                <UserCog aria-hidden="true" className="h-4 w-4" />
-                <span>Perfil e LGPD</span>
+                <UserCog aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span className="truncate">Perfil e LGPD</span>
               </button>
             </div>
           </section>
+
+          {/* Tela 20 — Agenda / Consultas */}
+          {familySubTab === "appointments" && activeMembership && selectedBaby && (
+            <AppointmentsSection
+              familyId={activeMembership.family.id}
+              babyId={selectedBaby.id}
+              babyName={selectedBaby.nickname || selectedBaby.name}
+              userId={userId}
+              timeZone={displayTimezone}
+              isAdmin={isAdmin}
+              canCreate={activeMembership.permissions.canCreateEvents}
+              canEditOwn={activeMembership.permissions.canEditOwnEvents}
+              canEditAny={activeMembership.permissions.canEditAnyEvent}
+              appointments={appointments}
+              onFeedback={handleFeedback}
+            />
+          )}
+
+          {/* Tela 21 — Vacinas */}
+          {familySubTab === "vaccines" &&
+            activeMembership &&
+            selectedBaby &&
+            (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
+              <VaccinesSection
+                familyId={activeMembership.family.id}
+                babyId={selectedBaby.id}
+                babyName={selectedBaby.nickname || selectedBaby.name}
+                userId={userId}
+                timeZone={displayTimezone}
+                isAdmin={isAdmin}
+                canCreate={activeMembership.permissions.canCreateEvents}
+                canUploadPhotos={
+                  isAdmin || activeMembership.permissions.canUploadPhotos
+                }
+                canEditOwn={activeMembership.permissions.canEditOwnEvents}
+                canEditAny={activeMembership.permissions.canEditAnyEvent}
+                vaccines={vaccines}
+                onFeedback={handleFeedback}
+              />
+            )}
+
+          {/* Tela 22 — Crescimento */}
+          {familySubTab === "growth" &&
+            activeMembership &&
+            selectedBaby &&
+            (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
+              <GrowthSection
+                familyId={activeMembership.family.id}
+                babyId={selectedBaby.id}
+                babyName={selectedBaby.nickname || selectedBaby.name}
+                userId={userId}
+                timeZone={displayTimezone}
+                isAdmin={isAdmin}
+                canCreate={activeMembership.permissions.canCreateEvents}
+                canEditOwn={activeMembership.permissions.canEditOwnEvents}
+                canEditAny={activeMembership.permissions.canEditAnyEvent}
+                measurements={growthMeasurements}
+                onFeedback={handleFeedback}
+              />
+            )}
 
           {/* Tela 24 — Passagem de turno dentro de Mais */}
           {familySubTab === "handoff" && activeMembership && selectedBaby && (

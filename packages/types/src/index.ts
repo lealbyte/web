@@ -405,3 +405,64 @@ export interface SupabaseConfigStatus {
   configured: boolean;
   missingVars: string[];
 }
+
+export type AppointmentStatus = "scheduled" | "completed" | "canceled";
+
+export const APPOINTMENT_STATUS_LABELS_PT_BR: Record<AppointmentStatus, string> = {
+  scheduled: "Agendada",
+  completed: "Concluída",
+  canceled: "Cancelada",
+};
+
+export interface BabyAppointmentRecord {
+  id: string;
+  family_id: string;
+  baby_id: string;
+  title: string;
+  scheduled_at: string;
+  location: string | null;
+  professional_name: string | null;
+  status: AppointmentStatus;
+  reminder_enabled: boolean;
+  notes: string | null;
+  created_by: string;
+  author_name: string;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BabyVaccineRecord {
+  id: string;
+  family_id: string;
+  baby_id: string;
+  vaccine_name: string;
+  administered_on: string;
+  dose_label: string | null;
+  clinic_or_location: string | null;
+  lot_number: string | null;
+  receipt_storage_path: string | null;
+  receipt_signed_url?: string | null;
+  notes: string | null;
+  created_by: string;
+  author_name: string;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BabyGrowthMeasurementRecord {
+  id: string;
+  family_id: string;
+  baby_id: string;
+  measured_on: string;
+  weight_kg: number | null;
+  height_cm: number | null;
+  head_circumference_cm: number | null;
+  notes: string | null;
+  created_by: string;
+  author_name: string;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

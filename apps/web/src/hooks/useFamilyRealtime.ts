@@ -74,6 +74,36 @@ export function useFamilyRealtime(
           filter: `family_id=eq.${familyId}`,
         },
         triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "baby_appointments",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "baby_vaccines",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "baby_growth_measurements",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
       );
 
     if (userId) {

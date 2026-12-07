@@ -372,3 +372,78 @@ export const publicSupabaseEnvSchema = z.object({
   url: z.string().url("URL do Supabase inválida."),
   anonKey: z.string().min(20, "Chave pública (anon key) do Supabase inválida."),
 });
+
+const isoDateOnlySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data válida (AAAA-MM-DD).");
+
+export const createAppointmentSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  title: z
+    .string()
+    .trim()
+    .min(2, "Informe o título da consulta ou compromisso.")
+    .max(120, "Título limitado a 120 caracteres."),
+  scheduledAt: utcTimestampSchema,
+  location: optionalTrimmedText(160, "Local"),
+  professionalName: optionalTrimmedText(120, "Profissional / especialidade"),
+  reminderEnabled: z.boolean().default(false),
+  notes: optionalTrimmedText(500, "Observações"),
+  idempotencyKey: uuidSchema,
+});
+
+export const createVaccineSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  vaccineName: z
+    .string()
+    .trim()
+    .min(2, "Informe o nome da vacina.")
+    .max(120, "Nome da vacina limitado a 120 caracteres."),
+  administeredOn: isoDateOnlySchema,
+  doseLabel: optionalTrimmedText(60, "Dose"),
+  clinicOrLocation: optionalTrimmedText(120, "Local / clínica"),
+  lotNumber: optionalTrimmedText(60, "Lote"),
+  notes: optionalTrimmedText(500, "Observações"),
+  idempotencyKey: uuidSchema,
+});
+
+export const createGrowthMeasurementSchema = z
+  .object({
+    familyId: uuidSchema,
+    babyId: uuidSchema,
+    measuredOn: isoDateOnlySchema,
+    weightKg: z
+      .number()
+      .positive("O peso deve ser maior que zero.")
+      .max(60, "Peso acima do limite aceito (60 kg).")
+      .nullable()
+      .optional(),
+    heightCm: z
+      .number()
+      .positive("A altura deve ser maior que zero.")
+      .max(200, "Altura acima do limite aceito (200 cm).")
+      .nullable()
+      .optional(),
+    headCircumferenceCm: z
+      .number()
+      .positive("O perímetro cefálico deve ser maior que zero.")
+      .max(80, "Perímetro cefálico acima do limite aceito (80 cm).")
+      .nullable()
+      .optional(),
+    notes: optionalTrimmedText(500, "Observações"),
+    idempotencyKey: uuidSchema,
+  })
+  .refine(
+    (data) =>
+      (data.weightKg !== null && data.weightKg !== undefined) ||
+      (data.heightCm !== null && data.heightCm !== undefined) ||
+      (data.headCircumferenceCm !== null &&
+        data.headCircumferenceCm !== undefined),
+    {
+      message:
+        "Informe pelo menos uma medida (peso, altura/comprimento ou perímetro cefálico).",
+      path: ["weightKg"],
+    },
+  );

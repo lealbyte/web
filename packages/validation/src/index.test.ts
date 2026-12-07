@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_PHOTO_SIZE_BYTES,
+  createAppointmentSchema,
   createBabySchema,
   createFamilySchema,
+  createGrowthMeasurementSchema,
   createInvitationSchema,
+  createVaccineSchema,
   ianaTimezoneSchema,
   photoUploadSchema,
   recordDiaperSchema,
@@ -254,6 +257,61 @@ describe("@babycare/validation", () => {
         quietHoursEnabled: false,
         quietStartHour: 22,
         quietEndHour: 7,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("valida consultas, vacinas e exige ao menos uma medida em crescimento", () => {
+    const ids = {
+      familyId: "11111111-1111-4111-8111-111111111111",
+      babyId: "22222222-2222-4222-8222-222222222222",
+      idempotencyKey: "33333333-3333-4333-8333-333333333333",
+    };
+
+    expect(
+      createAppointmentSchema.safeParse({
+        ...ids,
+        title: "Consulta de rotina com pediatra",
+        scheduledAt: "2026-12-15T14:00:00Z",
+        location: "Clínica Central",
+        professionalName: "Dra. Paula",
+        reminderEnabled: true,
+        notes: "Levar caderneta",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createVaccineSchema.safeParse({
+        ...ids,
+        vaccineName: "Pentavalente",
+        administeredOn: "2026-12-07",
+        doseLabel: "2ª dose",
+        clinicOrLocation: "UBS Centro",
+        lotNumber: "L2026A",
+        notes: "",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createGrowthMeasurementSchema.safeParse({
+        ...ids,
+        measuredOn: "2026-12-07",
+        weightKg: 7.45,
+        heightCm: 66.5,
+        headCircumferenceCm: 42.5,
+        notes: "",
+      }).success,
+    ).toBe(true);
+
+    // Deve rejeitar medição de crescimento sem nenhuma medida preenchida
+    expect(
+      createGrowthMeasurementSchema.safeParse({
+        ...ids,
+        measuredOn: "2026-12-07",
+        weightKg: null,
+        heightCm: null,
+        headCircumferenceCm: null,
+        notes: "Sem medidas",
       }).success,
     ).toBe(false);
   });

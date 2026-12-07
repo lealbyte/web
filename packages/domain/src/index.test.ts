@@ -2,18 +2,22 @@ import { describe, expect, it } from "vitest";
 import type { TimelineEventRecord } from "@babycare/types";
 import {
   aggregateFeedingByUnit,
+  buildGrowthChartSummary,
   buildPeriodReportSummary,
   buildPrivateBabyAvatarPath,
   buildPrivateEventPhotoPath,
+  buildPrivateVaccineReceiptPath,
   buildShiftHandoffSummary,
   calculateCompletedSleepSeconds,
   formatBabyAgePtBr,
+  formatCmPtBr,
   formatDateTimeBR,
   formatDurationPtBr,
   formatIsoDateBR,
   formatRelativeElapsedPtBr,
   formatShiftHandoffText,
   formatTimeBR,
+  formatWeightPtBr,
   getInitials,
   getLocalDateKey,
   localDateTimeToUtcIso,
@@ -402,5 +406,32 @@ describe("@babycare/domain", () => {
     expect(month.feedingCount).toBe(2);
     expect(month.feedingTotalsByUnit).toEqual({ ml: 150, g: 100 });
     expect(month.dailyBuckets).toHaveLength(30);
+  });
+
+  it("gera caminho privado de comprovante de vacina e formata resumo histórico de crescimento sem diagnóstico", () => {
+    const path = buildPrivateVaccineReceiptPath({
+      familyId: "fam-1",
+      babyId: "baby-1",
+      vaccineId: "vac-1",
+      photoId: "doc-1",
+      extension: "webp",
+    });
+    expect(path).toBe(
+      "families/fam-1/babies/baby-1/vaccines/vac-1/doc-1.webp",
+    );
+
+    expect(formatWeightPtBr(7.45)).toBe("7,45 kg");
+    expect(formatWeightPtBr(0.85)).toBe("850 g");
+    expect(formatCmPtBr(66.5)).toBe("66,5 cm");
+    expect(formatCmPtBr(67.0)).toBe("67 cm");
+
+    const summary = buildGrowthChartSummary([
+      { measured_on: "2026-11-07", weight_kg: 6.8, height_cm: 64 },
+      { measured_on: "2026-12-07", weight_kg: 7.45, height_cm: 66.5 },
+    ]);
+    expect(summary).toContain("2 medição(ões) registrada(s) até 07/12/2026");
+    expect(summary).toContain("7,45 kg");
+    expect(summary).toContain("66,5 cm");
+    expect(summary).toContain("sem diagnóstico médico");
   });
 });

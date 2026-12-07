@@ -737,3 +737,65 @@ export function buildPeriodReportSummary(params: {
     chartAccessibleSummary,
   };
 }
+
+/**
+ * Monta o caminho privado de comprovante de vacina no bucket privado (baby-private-media).
+ * Segue a convenção families/<family_id>/babies/<baby_id>/... validada pela RLS do Storage.
+ */
+export function buildPrivateVaccineReceiptPath(params: {
+  familyId: string;
+  babyId: string;
+  vaccineId: string;
+  photoId: string;
+  extension: "jpg" | "png" | "webp";
+}): string {
+  return `families/${params.familyId}/babies/${params.babyId}/vaccines/${params.vaccineId}/${params.photoId}.${params.extension}`;
+}
+
+export function formatWeightPtBr(weightKg: number): string {
+  if (weightKg < 1) {
+    return `${Math.round(weightKg * 1000)} g`;
+  }
+  const formatted = weightKg
+    .toFixed(weightKg % 1 === 0 ? 1 : 2)
+    .replace(/\.?0+$/, "")
+    .replace(".", ",");
+  return `${formatted} kg`;
+}
+
+export function formatCmPtBr(cm: number): string {
+  const formatted = cm
+    .toFixed(1)
+    .replace(/\.0$/, "")
+    .replace(".", ",");
+  return `${formatted} cm`;
+}
+
+/**
+ * Gera resumo textual acessível do histórico de crescimento sem classificação clínica ou diagnóstico.
+ */
+export function buildGrowthChartSummary(
+  measurements: Array<{
+    measured_on: string;
+    weight_kg: number | null;
+    height_cm: number | null;
+  }>,
+): string {
+  if (measurements.length === 0) {
+    return "Nenhuma medida de crescimento registrada ainda.";
+  }
+  const sorted = [...measurements].sort((a, b) =>
+    a.measured_on.localeCompare(b.measured_on),
+  );
+  const latest = sorted[sorted.length - 1]!;
+  const parts: string[] = [];
+  if (latest.weight_kg !== null) {
+    parts.push(`último peso ${formatWeightPtBr(latest.weight_kg)}`);
+  }
+  if (latest.height_cm !== null) {
+    parts.push(`última altura ${formatCmPtBr(latest.height_cm)}`);
+  }
+  return `${sorted.length} medição(ões) registrada(s) até ${formatIsoDateBR(latest.measured_on)}${
+    parts.length > 0 ? `: ${parts.join(" e ")}` : ""
+  }. Registro informativo sem diagnóstico médico.`;
+}

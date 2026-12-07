@@ -1,8 +1,12 @@
 import { redirect } from "next/navigation";
 import {
   DEFAULT_ROLE_PERMISSIONS,
+  type AppointmentStatus,
   type AuditLogRecord,
+  type BabyAppointmentRecord,
+  type BabyGrowthMeasurementRecord,
   type BabyRecord,
+  type BabyVaccineRecord,
   type DiaperDetailView,
   type EventPhotoView,
   type EventType,
@@ -118,6 +122,9 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   let selectedBabyId: string | null = null;
   let memberBabyAccess: MemberBabyAccessRecord[] = [];
   let timelineEvents: TimelineEventRecord[] = [];
+  let appointments: BabyAppointmentRecord[] = [];
+  let vaccines: BabyVaccineRecord[] = [];
+  let growthMeasurements: BabyGrowthMeasurementRecord[] = [];
   let members: FamilyMemberRecord[] = [];
   let invitations: FamilyInvitationRecord[] = [];
   let auditLogs: AuditLogRecord[] = [];
@@ -191,17 +198,50 @@ export default async function AppPage({ searchParams }: AppPageProps) {
     }
 
     if (selectedBabyId) {
-      const { data: eventRows } = await supabase
-        .from("baby_events")
-        .select(
-          "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood), photos:event_photos(id, event_id, storage_path, mime_type, size_bytes, uploaded_by, created_at, deleted_at)",
-        )
-        .eq("family_id", famId)
-        .eq("baby_id", selectedBabyId)
-        .eq("status", "active")
-        .order("occurred_at", { ascending: false })
-        .limit(400);
+      const [eventsRes, apptsRes, vaccinesRes, growthRes] = await Promise.all([
+        supabase
+          .from("baby_events")
+          .select(
+            "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood), photos:event_photos(id, event_id, storage_path, mime_type, size_bytes, uploaded_by, created_at, deleted_at)",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .eq("status", "active")
+          .order("occurred_at", { ascending: false })
+          .limit(400),
+        supabase
+          .from("baby_appointments")
+          .select(
+            "id, family_id, baby_id, title, scheduled_at, location, professional_name, status, reminder_enabled, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_appointments_created_by_fkey(id, full_name)",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .is("deleted_at", null)
+          .order("scheduled_at", { ascending: false })
+          .limit(100),
+        supabase
+          .from("baby_vaccines")
+          .select(
+            "id, family_id, baby_id, vaccine_name, administered_on, dose_label, clinic_or_location, lot_number, receipt_storage_path, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_vaccines_created_by_fkey(id, full_name)",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .is("deleted_at", null)
+          .order("administered_on", { ascending: false })
+          .limit(100),
+        supabase
+          .from("baby_growth_measurements")
+          .select(
+            "id, family_id, baby_id, measured_on, weight_kg, height_cm, head_circumference_cm, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_growth_measurements_created_by_fkey(id, full_name)",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .is("deleted_at", null)
+          .order("measured_on", { ascending: false })
+          .limit(100),
+      ]);
 
+      const eventRows = eventsRes.data;
       timelineEvents = (eventRows ?? []).map((row) => {
         const author = firstOrNull(row.author);
         const sleep = firstOrNull(row.sleep) as SleepDetailView | null;
@@ -253,6 +293,82 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           photos: activePhotos,
         };
       });
+
+      appointments = (apptsRes.data ?? []).map((row) => {
+        const author = firstOrNull(row.author);
+        return {
+          id: row.id as string,
+          family_id: row.family_id as string,
+          baby_id: row.baby_id as string,
+          title: row.title as string,
+          scheduled_at: row.scheduled_at as string,
+          location: (row.location as string | null) ?? null,
+          professional_name: (row.professional_name as string | null) ?? null,
+          status: row.status as AppointmentStatus,
+          reminder_enabled: Boolean(row.reminder_enabled),
+          notes: (row.notes as string | null) ?? null,
+          created_by: row.created_by as string,
+          author_name: String(author?.full_name || "Responsável"),
+          deleted_at: (row.deleted_at as string | null) ?? null,
+          created_at: row.created_at as string,
+          updated_at: row.updated_at as string,
+        };
+      });
+
+      vaccines = (vaccinesRes.data ?? []).map((row) => {
+        const author = firstOrNull(row.author);
+        const receiptPath = (row.receipt_storage_path as string | null) ?? null;
+        if (receiptPath) {
+          pathsToSign.add(receiptPath);
+        }
+        return {
+          id: row.id as string,
+          family_id: row.family_id as string,
+          baby_id: row.baby_id as string,
+          vaccine_name: row.vaccine_name as string,
+          administered_on: row.administered_on as string,
+          dose_label: (row.dose_label as string | null) ?? null,
+          clinic_or_location: (row.clinic_or_location as string | null) ?? null,
+          lot_number: (row.lot_number as string | null) ?? null,
+          receipt_storage_path: receiptPath,
+          receipt_signed_url: null,
+          notes: (row.notes as string | null) ?? null,
+          created_by: row.created_by as string,
+          author_name: String(author?.full_name || "Responsável"),
+          deleted_at: (row.deleted_at as string | null) ?? null,
+          created_at: row.created_at as string,
+          updated_at: row.updated_at as string,
+        };
+      });
+
+      growthMeasurements = (growthRes.data ?? []).map((row) => {
+        const author = firstOrNull(row.author);
+        return {
+          id: row.id as string,
+          family_id: row.family_id as string,
+          baby_id: row.baby_id as string,
+          measured_on: row.measured_on as string,
+          weight_kg:
+            row.weight_kg !== null && row.weight_kg !== undefined
+              ? Number(row.weight_kg)
+              : null,
+          height_cm:
+            row.height_cm !== null && row.height_cm !== undefined
+              ? Number(row.height_cm)
+              : null,
+          head_circumference_cm:
+            row.head_circumference_cm !== null &&
+            row.head_circumference_cm !== undefined
+              ? Number(row.head_circumference_cm)
+              : null,
+          notes: (row.notes as string | null) ?? null,
+          created_by: row.created_by as string,
+          author_name: String(author?.full_name || "Responsável"),
+          deleted_at: (row.deleted_at as string | null) ?? null,
+          created_at: row.created_at as string,
+          updated_at: row.updated_at as string,
+        };
+      });
     }
 
     // Gera URLs assinadas de curta duração (5 min) sob a sessão autenticada e RLS do Storage
@@ -282,6 +398,13 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           ...p,
           signed_url: signedByPath.get(p.storage_path) ?? null,
         })),
+      }));
+
+      vaccines = vaccines.map((v) => ({
+        ...v,
+        receipt_signed_url: v.receipt_storage_path
+          ? (signedByPath.get(v.receipt_storage_path) ?? null)
+          : null,
       }));
     }
 
@@ -345,6 +468,9 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       activeBabyId={selectedBabyId}
       memberBabyAccess={memberBabyAccess}
       timelineEvents={timelineEvents}
+      appointments={appointments}
+      vaccines={vaccines}
+      growthMeasurements={growthMeasurements}
       members={members}
       invitations={invitations}
       auditLogs={auditLogs}
