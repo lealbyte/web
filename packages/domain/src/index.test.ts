@@ -10,6 +10,7 @@ import {
   formatDateTimeBR,
   formatDurationPtBr,
   formatIsoDateBR,
+  formatRelativeElapsedPtBr,
   formatShiftHandoffText,
   formatTimeBR,
   getInitials,
@@ -226,5 +227,24 @@ describe("@babycare/domain", () => {
     expect(text).toContain("Passagem de turno — Sol (06/12/2026)");
     expect(text).toContain("Sono concluído: 1h 30min");
     expect(text).toContain("sem orientação ou diagnóstico médico");
+  });
+
+  it("formata tempo decorrido relativo em português (agora mesmo, minutos, horas e dias)", () => {
+    const ref = new Date("2026-12-07T15:00:00Z");
+    expect(formatRelativeElapsedPtBr("2026-12-07T14:59:30Z", ref)).toBe(
+      "agora mesmo",
+    );
+    expect(formatRelativeElapsedPtBr("2026-12-07T14:42:00Z", ref)).toBe(
+      "há 18min",
+    );
+    expect(formatRelativeElapsedPtBr("2026-12-07T12:45:00Z", ref)).toBe(
+      "há 2h 15min",
+    );
+    expect(formatRelativeElapsedPtBr("2026-12-06T12:00:00Z", ref)).toBe(
+      "há 1 dia",
+    );
+    expect(formatRelativeElapsedPtBr("2026-12-04T12:00:00Z", ref)).toBe(
+      "há 3 dias",
+    );
   });
 });

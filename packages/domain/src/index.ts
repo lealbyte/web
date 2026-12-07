@@ -520,3 +520,21 @@ export function formatShiftHandoffText(summary: ShiftHandoffSummary): string {
 
   return lines.join("\n");
 }
+
+/**
+ * Formata tempo decorrido amigável em pt-BR ("agora mesmo", "há 18min", "há 2h 15min", "há 1 dia").
+ */
+export function formatRelativeElapsedPtBr(
+  isoTimestamp: string,
+  referenceDate: Date = new Date(),
+): string {
+  const eventMs = Date.parse(isoTimestamp);
+  if (Number.isNaN(eventMs)) return "";
+  const diffSec = Math.floor((referenceDate.getTime() - eventMs) / 1000);
+  if (diffSec < 60) return "agora mesmo";
+  if (diffSec < 86_400) {
+    return `há ${formatDurationPtBr(diffSec)}`;
+  }
+  const days = Math.floor(diffSec / 86_400);
+  return days === 1 ? "há 1 dia" : `há ${days} dias`;
+}

@@ -46,6 +46,7 @@ import {
   aggregateFeedingByUnit,
   formatDateTimeBR,
   formatDurationPtBr,
+  formatTimeBR,
   getLocalDateKey,
   sumCompletedSleepSeconds,
 } from "@babycare/domain";
@@ -1758,6 +1759,11 @@ export function FamilyWorkspace({
         <ActivitySelectorModal
           babyName={selectedBaby.nickname || selectedBaby.name}
           categories={permittedCategories}
+          activeSleepStartedLabel={
+            activeSleep
+              ? formatTimeBR(activeSleep.occurred_at, displayTimezone)
+              : null
+          }
           onSelect={(cat) => {
             setRegisterModalOpen(false);
             setQuickSheetCategory(cat);

@@ -4,6 +4,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Droplets,
   Milk,
   Moon,
@@ -12,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ACTIVITY_SUBTYPE_OPTIONS_PT_BR,
   BABY_MOOD_LABELS_PT_BR,
@@ -37,6 +38,7 @@ import {
   formatDateTimeBR,
   formatDurationPtBr,
   formatIsoDateBR,
+  formatRelativeElapsedPtBr,
   formatTimeBR,
   getInitials,
   getLocalDateKey,
@@ -236,8 +238,19 @@ export function DailyDashboardAndTimeline({
   >(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
 
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const activeSleep =
     events.find((e) => e.event_type === "sleep" && e.ended_at === null) ?? null;
+  const latestEvent = events[0] ?? null;
 
   const todayEvents = events.filter(
     (e) => getLocalDateKey(e.occurred_at, timeZone) === todayKey,
@@ -273,12 +286,13 @@ export function DailyDashboardAndTimeline({
     (e) => e.event_type === "activity" || e.event_type === "bath",
   ).length;
 
-  const elapsedSleepMinutes = activeSleep
-    ? Math.max(
-        0,
-        Math.floor((Date.now() - Date.parse(activeSleep.occurred_at)) / 60_000),
-      )
-    : 0;
+  const elapsedSleepMinutes =
+    activeSleep && nowMs !== null
+      ? Math.max(
+          0,
+          Math.floor((nowMs - Date.parse(activeSleep.occurred_at)) / 60_000),
+        )
+      : 0;
 
   const visibleEvents =
     mode === "home"
@@ -492,8 +506,8 @@ export function DailyDashboardAndTimeline({
         </div>
 
         <div className="space-y-4 p-5">
-          {/* CARD "AGORA" — SONO EM ANDAMENTO EM DESTAQUE (Roxo/Lilás + Botão Coral) */}
-          {activeSleep && (
+          {/* CARD "AGORA" DINÂMICO — 1) Dormindo agora · 2) Acordado (última atividade) · 3) Primeiro uso */}
+          {activeSleep ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] p-4 text-white shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-white">
@@ -501,9 +515,11 @@ export function DailyDashboardAndTimeline({
                 </span>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[#DDD6FE]">
-                    Dormindo agora ·{" "}
+                    Agora · Dormindo ·{" "}
                     <span className="tabular-nums">
-                      {formatDurationPtBr(elapsedSleepMinutes * 60)}
+                      {nowMs !== null
+                        ? formatDurationPtBr(elapsedSleepMinutes * 60)
+                        : "em andamento"}
                     </span>
                   </p>
                   <p className="text-sm font-bold text-white">
@@ -537,7 +553,99 @@ export function DailyDashboardAndTimeline({
                 </button>
               )}
             </div>
-          )}
+          ) : mode === "home" && latestEvent ? (
+            (() => {
+              const latestToken = CATEGORY_TOKENS[latestEvent.event_type];
+              const latestDesc = describeEvent(latestEvent, timeZone);
+              const relativeLabel =
+                nowMs !== null
+                  ? formatRelativeElapsedPtBr(
+                      latestEvent.occurred_at,
+                      new Date(nowMs),
+                    )
+                  : null;
+              const latestAuthor = latestEvent.author_relationship
+                ? `${latestEvent.author_relationship} (${latestEvent.author_name})`
+                : latestEvent.author_name;
+
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-[#E2E8F0] bg-[#FAF8FF] p-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${latestToken.iconBgClass} ${latestToken.iconColorClass}`}
+                    >
+                      <CategoryIcon
+                        type={latestEvent.event_type}
+                        className="h-5 w-5"
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-[#7C3AED]">
+                          Agora · Última atividade
+                        </span>
+                        {relativeLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#64748B] ring-1 ring-[#E2E8F0]">
+                            <Clock aria-hidden="true" className="h-3 w-3" />
+                            <span>{relativeLabel}</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#172554]">
+                        {latestDesc.title}
+                      </p>
+                      <p className="truncate text-xs text-[#64748B]">
+                        <span className="tabular-nums font-semibold text-[#172554]">
+                          {formatTimeBR(latestEvent.occurred_at, timeZone)}
+                        </span>
+                        {latestDesc.detail ? ` · ${latestDesc.detail}` : ""} ·{" "}
+                        {latestAuthor}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onOpenTimeline}
+                    className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#DDD6FE] bg-white px-3.5 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
+                  >
+                    <span>Ver no diário</span>
+                    <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })()
+          ) : mode === "home" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-dashed border-[#C4B5FD] bg-[#FAF8FF] p-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#EDE9FE] text-[#7C3AED]">
+                  <Sparkles aria-hidden="true" className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#7C3AED]">
+                    Agora · Pronto para começar
+                  </p>
+                  <p className="text-sm font-bold text-[#172554]">
+                    Ainda não há registros para {selectedBaby.name}
+                  </p>
+                  <p className="text-xs text-[#64748B]">
+                    Use os atalhos abaixo ou o botão roxo + para salvar o primeiro
+                    evento real.
+                  </p>
+                </div>
+              </div>
+
+              {permissions.canCreateEvents && (
+                <button
+                  type="button"
+                  onClick={() => onOpenQuickSheet("feeding")}
+                  className="min-h-11 shrink-0 cursor-pointer rounded-2xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9]"
+                >
+                  Registrar primeira atividade
+                </button>
+              )}
+            </div>
+          ) : null}
 
           {/* RESUMO DE HOJE (modo Início — cards coloridos com ícones Lucide) */}
           {mode === "home" && (
