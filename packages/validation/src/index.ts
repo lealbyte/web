@@ -159,16 +159,19 @@ export const createBabySchema = z.object({
     .string()
     .trim()
     .max(40, "Apelido muito longo (máximo de 40 caracteres).")
+    .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
   birthDate: z
     .union([birthDateSchema, z.literal("")])
+    .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
   notes: z
     .string()
     .trim()
     .max(500, "Observações limitadas a 500 caracteres.")
+    .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
 });
@@ -184,12 +187,14 @@ export const recordSleepSchema = z
       .string()
       .trim()
       .max(80, "Local limitado a 80 caracteres.")
+      .nullable()
       .optional()
       .transform((v) => (v && v.length > 0 ? v : null)),
     notes: z
       .string()
       .trim()
       .max(500, "Observações limitadas a 500 caracteres.")
+      .nullable()
       .optional()
       .transform((v) => (v && v.length > 0 ? v : null)),
     idempotencyKey: uuidSchema,

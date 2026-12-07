@@ -151,9 +151,10 @@ describe("@babycare/validation", () => {
         familyId: "11111111-1111-4111-8111-111111111111",
         babyId: "22222222-2222-4222-8222-222222222222",
         startedAt: "2026-12-06T23:30:00Z",
-        endedAt: "2026-12-07T02:00:00Z",
-        sleepType: "night",
-        location: "Berço",
+        endedAt: null,
+        sleepType: "nap",
+        location: null,
+        notes: null,
         idempotencyKey: "33333333-3333-4333-8333-333333333333",
       }).success,
     ).toBe(true);
