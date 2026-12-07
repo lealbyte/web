@@ -1,15 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --surface-canvas: #faf7f2;
+  /* Paleta Colorido Premium — docs/DESIGN-SYSTEM-E-TELAS.md */
+  --bc-purple: #7c3aed;
+  --bc-purple-hover: #6d28d9;
+  --bc-purple-soft: #f3eeff;
+  --bc-lilac: #a78bfa;
+  --bc-coral: #fb7185;
+  --bc-yellow: #facc15;
+  --bc-blue: #38bdf8;
+  --bc-green: #34d399;
+
+  --surface-canvas: #fffdfc;
+  --surface-subtle: #f8fafc;
   --surface-card: #ffffff;
-  --surface-soft: #f5f0e8;
-  --ink-primary: #1c2731;
-  --ink-secondary: #5a6772;
-  --brand-teal: #2e6f6d;
-  --brand-teal-hover: #235957;
-  --brand-teal-soft: #e6f2f1;
-  --border-subtle: #e9e2d8;
+  --ink-primary: #172554;
+  --ink-secondary: #64748b;
+  --border-subtle: #e2e8f0;
 }
 
 body {
@@ -17,6 +24,7 @@ body {
   color: var(--ink-primary);
   font-family:
     var(--font-sans-babycare),
+    "Inter",
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
@@ -24,6 +32,21 @@ body {
     Roboto,
     sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Foco acessível visível para navegação por teclado */
+:focus-visible {
+  outline: 2px solid var(--bc-purple);
+  outline-offset: 2px;
+}
+
+.bc-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  box-shadow:
+    0 2px 12px -2px rgba(23, 37, 84, 0.05),
+    0 1px 3px 0 rgba(23, 37, 84, 0.03);
 }
 
 .no-scrollbar {

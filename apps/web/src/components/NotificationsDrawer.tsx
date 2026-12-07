@@ -14,6 +14,7 @@ import {
   EVENT_CATEGORY_META,
   ORDERED_EVENT_TYPES,
 } from "@/components/categoryMeta";
+import { CategoryIcon } from "@/components/ui";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -355,11 +356,13 @@ export function NotificationsDrawer({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleCategory(cat)}
-                          className="h-4 w-4 accent-[#2e6f6d]"
+                          className="h-4 w-4 accent-[#7C3AED]"
                         />
-                        <span>
-                          {meta.emoji} {meta.label}
-                        </span>
+                        <CategoryIcon
+                          type={cat}
+                          className={`h-4 w-4 ${meta.badgeTextClass}`}
+                        />
+                        <span>{meta.label}</span>
                       </label>
                     );
                   })}

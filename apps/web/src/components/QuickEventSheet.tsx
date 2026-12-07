@@ -38,6 +38,7 @@ import {
   localDateTimeToUtcIso,
 } from "@babycare/domain";
 import { EVENT_CATEGORY_META } from "@/components/categoryMeta";
+import { CategoryIcon } from "@/components/ui";
 import {
   PRIVATE_MEDIA_BUCKET,
   preparePrivateImageForUpload,
@@ -494,10 +495,9 @@ export function QuickEventSheet({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              aria-hidden="true"
-              className={`flex h-10 w-10 items-center justify-center rounded-2xl text-lg ${meta.badgeBgClass}`}
+              className={`flex h-10 w-10 items-center justify-center rounded-2xl ${meta.badgeBgClass} ${meta.badgeTextClass}`}
             >
-              {meta.emoji}
+              <CategoryIcon type={category} className="h-5 w-5" />
             </span>
             <div>
               <h2

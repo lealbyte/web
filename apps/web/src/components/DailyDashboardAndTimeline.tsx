@@ -1,5 +1,16 @@
 "use client";
 
+import {
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Milk,
+  Moon,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
@@ -31,18 +42,21 @@ import {
   getLocalDateKey,
   sumCompletedSleepSeconds,
 } from "@babycare/domain";
-import {
-  EVENT_CATEGORY_META,
-  ORDERED_EVENT_TYPES,
-} from "@/components/categoryMeta";
-import { QuickEventSheet } from "@/components/QuickEventSheet";
+import { CATEGORY_TOKENS, ORDERED_CATEGORY_TYPES } from "@/design-system/tokens";
 import { ShiftHandoffCard } from "@/components/ShiftHandoffCard";
+import {
+  ActivityQuickAction,
+  BabySwitcher,
+  CategoryIcon,
+  EmptyState,
+  EventTimelineItem,
+  SummaryCard,
+} from "@/components/ui";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
 interface DailyDashboardAndTimelineProps {
   mode: "home" | "timeline";
-  familyId: string;
   babies: BabyRecord[];
   selectedBaby: BabyRecord;
   userId: string;
@@ -52,6 +66,7 @@ interface DailyDashboardAndTimelineProps {
   events: TimelineEventRecord[];
   onSelectBaby: (babyId: string) => void;
   onOpenTimeline: () => void;
+  onOpenQuickSheet: (category: EventType) => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
@@ -101,8 +116,12 @@ function describeEvent(
       parts.push(BREAST_SIDE_LABELS_PT_BR[f.breast_side]);
     }
     if (f?.left_duration_sec || f?.right_duration_sec) {
-      const l = f.left_duration_sec ? `Esq ${Math.round(f.left_duration_sec / 60)}min` : null;
-      const r = f.right_duration_sec ? `Dir ${Math.round(f.right_duration_sec / 60)}min` : null;
+      const l = f.left_duration_sec
+        ? `Esq ${Math.round(f.left_duration_sec / 60)}min`
+        : null;
+      const r = f.right_duration_sec
+        ? `Dir ${Math.round(f.right_duration_sec / 60)}min`
+        : null;
       parts.push([l, r].filter(Boolean).join(" / "));
     }
     if (f?.food_description) parts.push(f.food_description);
@@ -161,8 +180,13 @@ function describeEvent(
   if (ev.event_type === "health_note") {
     const h = ev.health;
     const parts: string[] = [];
-    if (h?.temperature_celsius !== null && h?.temperature_celsius !== undefined) {
-      parts.push(`Temp.: ${String(h.temperature_celsius).replace(".", ",")} °C`);
+    if (
+      h?.temperature_celsius !== null &&
+      h?.temperature_celsius !== undefined
+    ) {
+      parts.push(
+        `Temp.: ${String(h.temperature_celsius).replace(".", ",")} °C`,
+      );
     }
     if (h?.mood) parts.push(`Humor: ${BABY_MOOD_LABELS_PT_BR[h.mood]}`);
     if (h?.symptoms && h.symptoms.length > 0) {
@@ -179,7 +203,6 @@ function describeEvent(
 
 export function DailyDashboardAndTimeline({
   mode,
-  familyId,
   babies,
   selectedBaby,
   userId,
@@ -189,6 +212,7 @@ export function DailyDashboardAndTimeline({
   events,
   onSelectBaby,
   onOpenTimeline,
+  onOpenQuickSheet,
   onFeedback,
 }: DailyDashboardAndTimelineProps) {
   const router = useRouter();
@@ -198,7 +222,6 @@ export function DailyDashboardAndTimeline({
   const [filterCategory, setFilterCategory] = useState<
     EventType | "all" | "photos"
   >("all");
-  const [sheetCategory, setSheetCategory] = useState<EventType | null>(null);
   const [wakingUp, setWakingUp] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -212,8 +235,6 @@ export function DailyDashboardAndTimeline({
     string | null
   >(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
-
-  const canUploadPhotos = isAdmin || permissions.canUploadPhotos;
 
   const activeSleep =
     events.find((e) => e.event_type === "sleep" && e.ended_at === null) ?? null;
@@ -248,6 +269,9 @@ export function DailyDashboardAndTimeline({
   const todayDiaperCount = todayEvents.filter(
     (e) => e.event_type === "diaper",
   ).length;
+  const todayActivityCount = todayEvents.filter(
+    (e) => e.event_type === "activity" || e.event_type === "bath",
+  ).length;
 
   const elapsedSleepMinutes = activeSleep
     ? Math.max(
@@ -270,7 +294,7 @@ export function DailyDashboardAndTimeline({
           return e.event_type === filterCategory;
         });
 
-  const availableQuickCategories = ORDERED_EVENT_TYPES.filter((cat) => {
+  const availableQuickCategories = ORDERED_CATEGORY_TYPES.filter((cat) => {
     if (
       (cat === "health_note" || cat === "medication") &&
       !isAdmin &&
@@ -356,18 +380,32 @@ export function DailyDashboardAndTimeline({
   function renderTimeline(list: TimelineEventRecord[]) {
     if (list.length === 0) {
       return (
-        <div className="rounded-2xl border border-dashed border-[#dcd4c8] bg-[#faf7f2] p-5 text-center text-xs text-[#5a6772]">
-          {filterCategory === "photos"
-            ? "Nenhuma foto privada registrada nesta data."
-            : "Nenhum registro encontrado para esta data."}
-        </div>
+        <EmptyState
+          title={
+            filterCategory === "photos"
+              ? "Nenhuma foto privada nesta data"
+              : "Nenhum registro encontrado nesta data"
+          }
+          description={
+            permissions.canCreateEvents
+              ? "Toque em Registrar atividade para salvar o primeiro registro de hoje."
+              : "Quando os responsáveis ou a babá registrarem atividades, elas aparecerão aqui em ordem cronológica."
+          }
+          actionLabel={
+            permissions.canCreateEvents ? "Registrar primeira atividade" : undefined
+          }
+          onAction={
+            permissions.canCreateEvents
+              ? () => onOpenQuickSheet("feeding")
+              : undefined
+          }
+        />
       );
     }
 
     return (
-      <ol className="relative space-y-3 pl-5 before:absolute before:bottom-3 before:left-[9px] before:top-3 before:w-0.5 before:bg-[#e9e2d8]">
+      <ol className="relative space-y-3 pl-5 before:absolute before:bottom-4 before:left-[9px] before:top-4 before:w-0.5 before:bg-[#E2E8F0]">
         {list.map((ev) => {
-          const meta = EVENT_CATEGORY_META[ev.event_type];
           const { title, detail } = describeEvent(ev, timeZone);
           const authorDisplay = ev.author_relationship
             ? `${ev.author_relationship} (${ev.author_name})`
@@ -376,122 +414,36 @@ export function DailyDashboardAndTimeline({
             isAdmin ||
             permissions.canEditAnyEvent ||
             (ev.created_by === userId && permissions.canEditOwnEvents);
-          const isConfirming = confirmDeleteId === ev.id;
-          const photos = ev.photos ?? [];
 
           return (
-            <li
+            <EventTimelineItem
               key={ev.id}
-              className="relative rounded-2xl border border-[#e9e2d8] bg-[#faf7f2]/70 p-3.5 transition hover:bg-[#faf7f2]"
-            >
-              <span
-                aria-hidden="true"
-                className="absolute -left-[16px] top-4 h-3 w-3 rounded-full border-2 border-white"
-                style={{ backgroundColor: meta.dotColor }}
-              />
-
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base ${meta.badgeBgClass}`}
-                  >
-                    {meta.emoji}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold leading-snug text-[#1c2731]">
-                      {title}
-                    </p>
-                    {detail && (
-                      <p className="mt-0.5 text-xs text-[#5a6772]">{detail}</p>
-                    )}
-                    {ev.notes && (
-                      <p className="mt-0.5 text-xs text-[#5a6772]">
-                        Obs.: {ev.notes}
-                      </p>
-                    )}
-
-                    {photos.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {photos.map((photo) =>
-                          photo.signed_url ? (
-                            <button
-                              key={photo.id}
-                              type="button"
-                              onClick={() => {
-                                setConfirmDeletePhotoId(null);
-                                setLightboxPhoto({
-                                  photo,
-                                  eventTitle: title,
-                                  occurredAt: ev.occurred_at,
-                                  authorDisplay,
-                                });
-                              }}
-                              aria-label={`Abrir foto privada de ${title}`}
-                              className="group relative h-16 w-16 cursor-pointer overflow-hidden rounded-xl border border-[#dcd4c8] bg-white shadow-2xs transition hover:border-[#2e6f6d]"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={photo.signed_url}
-                                alt={`Foto privada: ${title}`}
-                                loading="lazy"
-                                className="h-full w-full object-cover transition group-hover:scale-105"
-                              />
-                            </button>
-                          ) : null,
-                        )}
-                      </div>
-                    )}
-
-                    <p className="mt-1.5 text-[11px] text-[#5a6772]">
-                      Registrado por{" "}
-                      <strong className="text-[#1c2731]">{authorDisplay}</strong>{" "}
-                      · salvo em {formatDateTimeBR(ev.created_at, timeZone)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  <span className="font-mono text-xs font-bold text-[#1c2731]">
-                    {formatTimeBR(ev.occurred_at, timeZone)}
-                  </span>
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConfirmDeleteId(isConfirming ? null : ev.id)
-                      }
-                      className="cursor-pointer rounded-lg border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
-                    >
-                      Excluir
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {isConfirming && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#e9e2d8] pt-2.5 text-xs">
-                  <span className="font-medium text-red-800">
-                    Confirmar exclusão deste registro?
-                  </span>
-                  <button
-                    type="button"
-                    disabled={deletingId === ev.id}
-                    onClick={() => handleConfirmDelete(ev.id)}
-                    className="cursor-pointer rounded-lg bg-red-700 px-3 py-1 font-semibold text-white hover:bg-red-800 disabled:opacity-60"
-                  >
-                    {deletingId === ev.id ? "Excluindo..." : "Confirmar"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(null)}
-                    className="cursor-pointer rounded-lg border border-[#dcd4c8] bg-white px-3 py-1 font-semibold text-[#1c2731]"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              )}
-            </li>
+              id={ev.id}
+              eventType={ev.event_type}
+              title={title}
+              detail={detail}
+              notes={ev.notes}
+              timeLabel={formatTimeBR(ev.occurred_at, timeZone)}
+              authorDisplay={authorDisplay}
+              savedAtLabel={formatDateTimeBR(ev.created_at, timeZone)}
+              photos={ev.photos}
+              canDelete={canDelete}
+              isConfirmingDelete={confirmDeleteId === ev.id}
+              isDeleting={deletingId === ev.id}
+              onToggleConfirmDelete={() =>
+                setConfirmDeleteId(confirmDeleteId === ev.id ? null : ev.id)
+              }
+              onConfirmDelete={() => handleConfirmDelete(ev.id)}
+              onOpenPhoto={(photo) => {
+                setConfirmDeletePhotoId(null);
+                setLightboxPhoto({
+                  photo,
+                  eventTitle: title,
+                  occurredAt: ev.occurred_at,
+                  authorDisplay,
+                });
+              }}
+            />
           );
         })}
       </ol>
@@ -500,175 +452,187 @@ export function DailyDashboardAndTimeline({
 
   return (
     <div className="space-y-5">
-      {/* HERO DO BEBÊ (Avatar + Nome + Idade detalhada + Troca rápida) */}
-      <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#e6f2f1] text-base font-extrabold text-[#2e6f6d]">
-              {selectedBaby.avatar_signed_url ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={selectedBaby.avatar_signed_url}
-                  alt={`Foto de ${selectedBaby.name}`}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                getInitials(selectedBaby.name)
-              )}
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-extrabold tracking-tight text-[#1c2731] sm:text-xl">
-                {selectedBaby.nickname
-                  ? `${selectedBaby.name} (${selectedBaby.nickname})`
-                  : selectedBaby.name}
-              </h1>
-              <p className="text-xs font-medium text-[#5a6772]">
-                {selectedBaby.birth_date
-                  ? `${formatBabyAgePtBr(selectedBaby.birth_date, new Date(), timeZone)} · Nasc. ${formatIsoDateBR(selectedBaby.birth_date)}`
-                  : "Rotina diária compartilhada"}
-              </p>
-            </div>
-          </div>
-
-          {babies.length > 1 && (
-            <div className="flex flex-wrap gap-1.5">
-              {babies.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => onSelectBaby(b.id)}
-                  className={`cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition ${
-                    b.id === selectedBaby.id
-                      ? "bg-[#2e6f6d] text-white"
-                      : "border border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772] hover:text-[#1c2731]"
-                  }`}
-                >
-                  {b.nickname || b.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* CARD DE SONO EM ANDAMENTO EM DESTAQUE */}
-        {activeSleep && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/80 p-4">
-            <div className="flex items-center gap-3">
-              <span
-                aria-hidden="true"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-100 text-xl"
-              >
-                🌙
-              </span>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">
-                  Dormindo agora · {formatDurationPtBr(elapsedSleepMinutes * 60)}
-                </p>
-                <p className="text-sm font-bold text-indigo-950">
-                  {SLEEP_TYPE_LABELS_PT_BR[activeSleep.sleep?.sleep_type ?? "nap"]}{" "}
-                  desde {formatTimeBR(activeSleep.occurred_at, timeZone)}
-                </p>
-                <p className="text-xs text-indigo-900/80">
-                  {activeSleep.sleep?.location
-                    ? `${activeSleep.sleep.location} · `
-                    : ""}
-                  Registrado por {activeSleep.author_name}
+      {/* HERO DO BEBÊ (Colorido Premium: gradiente suave lilás/rosa + foto circular + resumo) */}
+      <section className="overflow-hidden rounded-[24px] border border-[#E2E8F0] bg-white shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
+        <div className="bg-gradient-to-r from-[#F3EEFF] via-[#FFF1F2]/70 to-[#F0F9FF] px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-[#EDE9FE] text-base font-extrabold text-[#7C3AED] shadow-xs">
+                {selectedBaby.avatar_signed_url ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={selectedBaby.avatar_signed_url}
+                    alt={`Foto de ${selectedBaby.name}`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  getInitials(selectedBaby.name)
+                )}
+              </div>
+              <div className="min-w-0">
+                <h1 className="truncate text-xl font-extrabold tracking-tight text-[#172554]">
+                  {selectedBaby.nickname
+                    ? `${selectedBaby.name} (${selectedBaby.nickname})`
+                    : selectedBaby.name}
+                </h1>
+                <p className="text-xs font-medium text-[#64748B]">
+                  {selectedBaby.birth_date
+                    ? `${formatBabyAgePtBr(selectedBaby.birth_date, new Date(), timeZone)} · Nasc. ${formatIsoDateBR(selectedBaby.birth_date)}`
+                    : "Rotina diária compartilhada"}
                 </p>
               </div>
             </div>
 
-            {permissions.canCreateEvents && (
-              <button
-                type="button"
-                disabled={wakingUp}
-                onClick={handleQuickWakeUp}
-                className="cursor-pointer rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60"
-              >
-                {wakingUp ? "Encerrando..." : "Acordou"}
-              </button>
-            )}
+            <BabySwitcher
+              babies={babies}
+              selectedBabyId={selectedBaby.id}
+              onSelectBaby={onSelectBaby}
+            />
           </div>
-        )}
+        </div>
 
-        {/* RESUMO DO DIA (modo Início) */}
-        {mode === "home" && (
-          <dl className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5">
-              <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6772]">
-                Sono hoje
-              </dt>
-              <dd className="mt-1 text-base font-extrabold text-[#1c2731]">
-                {todaySleepSec > 0 ? formatDurationPtBr(todaySleepSec) : "0min"}
-              </dd>
-              <p className="text-[11px] text-[#5a6772]">
-                {todayCompletedSleeps.length} período(s) concluído(s)
-              </p>
-            </div>
+        <div className="space-y-4 p-5">
+          {/* CARD "AGORA" — SONO EM ANDAMENTO EM DESTAQUE (Roxo/Lilás + Botão Coral) */}
+          {activeSleep && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] p-4 text-white shadow-sm">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-white">
+                  <Moon aria-hidden="true" className="h-6 w-6" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#DDD6FE]">
+                    Dormindo agora ·{" "}
+                    <span className="tabular-nums">
+                      {formatDurationPtBr(elapsedSleepMinutes * 60)}
+                    </span>
+                  </p>
+                  <p className="text-sm font-bold text-white">
+                    {
+                      SLEEP_TYPE_LABELS_PT_BR[
+                        activeSleep.sleep?.sleep_type ?? "nap"
+                      ]
+                    }{" "}
+                    desde{" "}
+                    <span className="tabular-nums">
+                      {formatTimeBR(activeSleep.occurred_at, timeZone)}
+                    </span>
+                  </p>
+                  <p className="text-xs text-white/80">
+                    {activeSleep.sleep?.location
+                      ? `${activeSleep.sleep.location} · `
+                      : ""}
+                    Registrado por {activeSleep.author_name}
+                  </p>
+                </div>
+              </div>
 
-            <div className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5">
-              <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6772]">
-                Alimentação hoje
-              </dt>
-              <dd className="mt-1 text-base font-extrabold text-[#1c2731]">
-                {todayFeedings.length} registro(s)
-              </dd>
-              <p className="truncate text-[11px] text-[#5a6772]">
-                {feedingTotalsSummary
-                  ? feedingTotalsSummary
-                  : lastFeeding
-                    ? `Última às ${formatTimeBR(lastFeeding.occurred_at, timeZone)}`
-                    : "Sem registro ainda"}
-              </p>
+              {permissions.canCreateEvents && (
+                <button
+                  type="button"
+                  disabled={wakingUp}
+                  onClick={handleQuickWakeUp}
+                  className="min-h-11 cursor-pointer rounded-2xl bg-[#FB7185] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#F43F5E] disabled:opacity-60"
+                >
+                  {wakingUp ? "Encerrando..." : "Registrar despertar"}
+                </button>
+              )}
             </div>
+          )}
 
-            <div className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5">
-              <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5a6772]">
-                Fraldas hoje
-              </dt>
-              <dd className="mt-1 text-base font-extrabold text-[#1c2731]">
-                {todayDiaperCount} troca(s)
-              </dd>
-              <p className="truncate text-[11px] text-[#5a6772]">
-                {lastDiaper
-                  ? `Última às ${formatTimeBR(lastDiaper.occurred_at, timeZone)} · ${DIAPER_KIND_LABELS_PT_BR[lastDiaper.diaper?.diaper_kind ?? "wet"]}`
-                  : "Sem registro ainda"}
-              </p>
-            </div>
-          </dl>
-        )}
+          {/* RESUMO DE HOJE (modo Início — cards coloridos com ícones Lucide) */}
+          {mode === "home" && (
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <SummaryCard
+                tone="sleep"
+                icon={<Moon aria-hidden="true" className="h-5 w-5" />}
+                label="Sono hoje"
+                value={
+                  todayCompletedSleeps.length > 0
+                    ? formatDurationPtBr(todaySleepSec)
+                    : "Sem registro"
+                }
+                helper={
+                  todayCompletedSleeps.length > 0
+                    ? `${todayCompletedSleeps.length} período(s) concluído(s)`
+                    : activeSleep
+                      ? "Sono em andamento"
+                      : "Nenhum sono concluído hoje"
+                }
+              />
+
+              <SummaryCard
+                tone="feeding"
+                icon={<Milk aria-hidden="true" className="h-5 w-5" />}
+                label="Alimentação"
+                value={
+                  todayFeedings.length > 0
+                    ? `${todayFeedings.length} reg.`
+                    : "Sem registro"
+                }
+                helper={
+                  feedingTotalsSummary
+                    ? feedingTotalsSummary
+                    : lastFeeding
+                      ? `Última às ${formatTimeBR(lastFeeding.occurred_at, timeZone)}`
+                      : "Nenhuma registrada hoje"
+                }
+              />
+
+              <SummaryCard
+                tone="diaper"
+                icon={<Droplets aria-hidden="true" className="h-5 w-5" />}
+                label="Fraldas"
+                value={
+                  todayDiaperCount > 0
+                    ? `${todayDiaperCount} troca(s)`
+                    : "Sem registro"
+                }
+                helper={
+                  lastDiaper
+                    ? `Última às ${formatTimeBR(lastDiaper.occurred_at, timeZone)} · ${DIAPER_KIND_LABELS_PT_BR[lastDiaper.diaper?.diaper_kind ?? "wet"]}`
+                    : "Nenhuma troca hoje"
+                }
+              />
+
+              <SummaryCard
+                tone="activity"
+                icon={<Sparkles aria-hidden="true" className="h-5 w-5" />}
+                label="Ativ. e banho"
+                value={
+                  todayActivityCount > 0
+                    ? `${todayActivityCount} reg.`
+                    : "Sem registro"
+                }
+                helper={
+                  todayEvents.length > 0
+                    ? `${todayEvents.length} evento(s) no dia`
+                    : "Toque abaixo para iniciar"
+                }
+              />
+            </dl>
+          )}
+        </div>
       </section>
 
-      {/* GRADE DE BOTÕES GRANDES DE AÇÃO RÁPIDA (para babá e pais) */}
+      {/* GRADE DE AÇÕES RÁPIDAS COLORIDAS (ícones Lucide + rótulos) */}
       {permissions.canCreateEvents && (
-        <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#1c2731]">
-              Registrar rápido
+        <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold text-[#172554]">
+              Registrar atividade
             </h2>
-            <span className="text-xs text-[#5a6772]">Em poucos toques</span>
+            <span className="text-xs font-medium text-[#64748B]">
+              Um toque para salvar
+            </span>
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-2.5 sm:grid-cols-7">
-            {availableQuickCategories.map((cat) => {
-              const meta = EVENT_CATEGORY_META[cat];
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSheetCategory(cat)}
-                  className="flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3 transition hover:border-[#2e6f6d]/40 hover:bg-white active:scale-95"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl ${meta.badgeBgClass}`}
-                  >
-                    {meta.emoji}
-                  </span>
-                  <span className="text-center text-xs font-bold leading-tight text-[#1c2731]">
-                    {meta.shortLabel}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="mt-3.5 grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-7">
+            {availableQuickCategories.map((cat) => (
+              <ActivityQuickAction
+                key={cat}
+                type={cat}
+                onClick={() => onOpenQuickSheet(cat)}
+              />
+            ))}
           </div>
         </section>
       )}
@@ -685,29 +649,30 @@ export function DailyDashboardAndTimeline({
       )}
 
       {/* LINHA DO TEMPO DIÁRIA */}
-      <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs">
+      <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
         {mode === "home" ? (
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-[#1c2731]">
-                Linha do tempo · Hoje ({formatIsoDateBR(todayKey)})
+              <h2 className="text-base font-extrabold text-[#172554]">
+                Últimas atividades · {formatIsoDateBR(todayKey)}
               </h2>
-              <p className="text-xs text-[#5a6772]">
-                Últimas atividades de {selectedBaby.name}
+              <p className="text-xs text-[#64748B]">
+                Linha do tempo compartilhada de {selectedBaby.name}
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenTimeline}
-              className="cursor-pointer text-xs font-bold text-[#2e6f6d] hover:underline"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
             >
-              Ver diário completo →
+              <span>Ver diário</span>
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
         ) : (
           <div className="mb-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-[#1c2731]">
+              <h2 className="text-base font-extrabold text-[#172554]">
                 Diário · {formatIsoDateBR(selectedDateKey)}
                 {selectedDateKey === todayKey ? " (Hoje)" : ""}
               </h2>
@@ -717,17 +682,18 @@ export function DailyDashboardAndTimeline({
                   onClick={() =>
                     setSelectedDateKey((prev) => shiftDateKey(prev, -1))
                   }
-                  className="cursor-pointer rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-3 py-1.5 font-semibold text-[#1c2731] hover:bg-white"
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-semibold text-[#172554] transition hover:bg-white"
                 >
-                  ← Anterior
+                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                  <span>Anterior</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedDateKey(todayKey)}
-                  className={`cursor-pointer rounded-xl px-3 py-1.5 font-semibold ${
+                  className={`min-h-10 cursor-pointer rounded-xl px-3.5 font-bold transition ${
                     selectedDateKey === todayKey
-                      ? "bg-[#2e6f6d] text-white"
-                      : "border border-[#e9e2d8] bg-[#faf7f2] text-[#1c2731]"
+                      ? "bg-[#7C3AED] text-white"
+                      : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#172554]"
                   }`}
                 >
                   Hoje
@@ -738,22 +704,23 @@ export function DailyDashboardAndTimeline({
                   onClick={() =>
                     setSelectedDateKey((prev) => shiftDateKey(prev, 1))
                   }
-                  className="cursor-pointer rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-3 py-1.5 font-semibold text-[#1c2731] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-semibold text-[#172554] disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Próximo →
+                  <span>Próximo</span>
+                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
-            {/* Filtros por categoria */}
+            {/* Filtros por categoria com ícones Lucide */}
             <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
               <button
                 type="button"
                 onClick={() => setFilterCategory("all")}
-                className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                className={`min-h-9 shrink-0 cursor-pointer rounded-full px-3.5 text-xs font-bold transition ${
                   filterCategory === "all"
-                    ? "bg-[#2e6f6d] text-white"
-                    : "border border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
+                    ? "bg-[#7C3AED] text-white"
+                    : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
                 }`}
               >
                 Todos
@@ -761,28 +728,31 @@ export function DailyDashboardAndTimeline({
               <button
                 type="button"
                 onClick={() => setFilterCategory("photos")}
-                className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
                   filterCategory === "photos"
-                    ? "bg-[#2e6f6d] text-white"
-                    : "border border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
+                    ? "bg-[#7C3AED] text-white"
+                    : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
                 }`}
               >
-                📷 Fotos
+                <Camera aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Fotos</span>
               </button>
               {availableQuickCategories.map((cat) => {
-                const meta = EVENT_CATEGORY_META[cat];
+                const token = CATEGORY_TOKENS[cat];
+                const active = filterCategory === cat;
                 return (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setFilterCategory(cat)}
-                    className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                      filterCategory === cat
-                        ? "bg-[#2e6f6d] text-white"
-                        : "border border-[#e9e2d8] bg-[#faf7f2] text-[#5a6772]"
+                    className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition ${
+                      active
+                        ? "bg-[#7C3AED] text-white"
+                        : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#172554]"
                     }`}
                   >
-                    {meta.emoji} {meta.label}
+                    <CategoryIcon type={cat} className="h-3.5 w-3.5" />
+                    <span>{token.shortLabel}</span>
                   </button>
                 );
               })}
@@ -792,20 +762,6 @@ export function DailyDashboardAndTimeline({
 
         {renderTimeline(visibleEvents)}
       </section>
-
-      {sheetCategory && (
-        <QuickEventSheet
-          familyId={familyId}
-          baby={selectedBaby}
-          userId={userId}
-          canUploadPhotos={canUploadPhotos}
-          category={sheetCategory}
-          timeZone={timeZone}
-          activeSleep={activeSleep}
-          onClose={() => setSheetCategory(null)}
-          onFeedback={onFeedback}
-        />
-      )}
 
       {/* LIGHTBOX PRIVADO PARA VISUALIZAÇÃO DE FOTO DO DIÁRIO */}
       {lightboxPhoto && lightboxPhoto.photo.signed_url && (
@@ -817,18 +773,18 @@ export function DailyDashboardAndTimeline({
             setLightboxPhoto(null);
             setConfirmDeletePhotoId(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#172554]/80 p-4 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl"
+            className="w-full max-w-lg overflow-hidden rounded-[24px] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#e9e2d8] px-4 py-3">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-[#1c2731]">
+                <p className="truncate text-sm font-bold text-[#172554]">
                   {lightboxPhoto.eventTitle}
                 </p>
-                <p className="text-[11px] text-[#5a6772]">
+                <p className="text-[11px] text-[#64748B]">
                   {formatDateTimeBR(lightboxPhoto.occurredAt, timeZone)} ·{" "}
                   {lightboxPhoto.authorDisplay}
                 </p>
@@ -840,13 +796,14 @@ export function DailyDashboardAndTimeline({
                   setLightboxPhoto(null);
                   setConfirmDeletePhotoId(null);
                 }}
-                className="cursor-pointer rounded-xl border border-[#e9e2d8] px-3 py-1 text-xs font-bold text-[#5a6772] hover:bg-[#faf7f2]"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] px-3 text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]"
               >
-                Fechar
+                <X aria-hidden="true" className="h-4 w-4" />
+                <span>Fechar</span>
               </button>
             </div>
 
-            <div className="flex max-h-[65vh] items-center justify-center bg-[#1c2731]">
+            <div className="flex max-h-[65vh] items-center justify-center bg-[#0F172A]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={lightboxPhoto.photo.signed_url}
@@ -856,8 +813,12 @@ export function DailyDashboardAndTimeline({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
-              <span className="text-[11px] text-[#5a6772]">
-                🔒 Link privado temporário · EXIF/GPS removido
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#64748B]">
+                <ShieldCheck
+                  aria-hidden="true"
+                  className="h-4 w-4 text-[#10B981]"
+                />
+                <span>Link privado temporário · EXIF/GPS removido</span>
               </span>
 
               {(isAdmin || lightboxPhoto.photo.uploaded_by === userId) && (
@@ -870,7 +831,7 @@ export function DailyDashboardAndTimeline({
                         onClick={() =>
                           handleConfirmDeletePhoto(lightboxPhoto.photo.id)
                         }
-                        className="cursor-pointer rounded-lg bg-red-700 px-3 py-1 font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                        className="min-h-9 cursor-pointer rounded-xl bg-red-700 px-3 py-1 font-bold text-white hover:bg-red-800 disabled:opacity-60"
                       >
                         {deletingPhotoId === lightboxPhoto.photo.id
                           ? "Excluindo..."
@@ -879,7 +840,7 @@ export function DailyDashboardAndTimeline({
                       <button
                         type="button"
                         onClick={() => setConfirmDeletePhotoId(null)}
-                        className="cursor-pointer rounded-lg border border-[#dcd4c8] bg-white px-2.5 py-1 font-semibold text-[#1c2731]"
+                        className="min-h-9 cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1 font-semibold text-[#172554]"
                       >
                         Cancelar
                       </button>
@@ -890,7 +851,7 @@ export function DailyDashboardAndTimeline({
                       onClick={() =>
                         setConfirmDeletePhotoId(lightboxPhoto.photo.id)
                       }
-                      className="cursor-pointer rounded-lg border border-red-200 bg-white px-2.5 py-1 font-semibold text-red-700 hover:bg-red-50"
+                      className="min-h-9 cursor-pointer rounded-xl border border-red-200 bg-white px-3 py-1 font-semibold text-red-700 hover:bg-red-50"
                     >
                       Excluir foto
                     </button>

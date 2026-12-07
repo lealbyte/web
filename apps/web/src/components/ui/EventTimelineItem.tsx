@@ -1,0 +1,158 @@
+"use client";
+
+import { Trash2 } from "lucide-react";
+import type { EventPhotoView, EventType } from "@babycare/types";
+import { CATEGORY_TOKENS } from "@/design-system/tokens";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
+
+interface EventTimelineItemProps {
+  id: string;
+  eventType: EventType;
+  title: string;
+  detail?: string;
+  notes?: string | null;
+  timeLabel: string;
+  authorDisplay: string;
+  savedAtLabel: string;
+  photos?: EventPhotoView[];
+  canDelete?: boolean;
+  isConfirmingDelete?: boolean;
+  isDeleting?: boolean;
+  onToggleConfirmDelete?: () => void;
+  onConfirmDelete?: () => void;
+  onOpenPhoto?: (photo: EventPhotoView) => void;
+}
+
+/**
+ * Item cronológico da linha do tempo (Colorido Premium).
+ * Thumbnails privadas em proporção 4:3, ícone Lucide + cor semântica,
+ * horário tabular 24h e autoria sempre visível.
+ */
+export function EventTimelineItem({
+  eventType,
+  title,
+  detail,
+  notes,
+  timeLabel,
+  authorDisplay,
+  savedAtLabel,
+  photos = [],
+  canDelete = false,
+  isConfirmingDelete = false,
+  isDeleting = false,
+  onToggleConfirmDelete,
+  onConfirmDelete,
+  onOpenPhoto,
+}: EventTimelineItemProps) {
+  const token = CATEGORY_TOKENS[eventType];
+
+  return (
+    <li className="relative rounded-[20px] border border-[#E2E8F0] bg-white p-4 shadow-2xs transition hover:border-[#CBD5E1]">
+      <span
+        aria-hidden="true"
+        className="absolute -left-[18px] top-5 h-3 w-3 rounded-full border-2 border-white shadow-2xs"
+        style={{ backgroundColor: token.accentHex }}
+      />
+
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${token.iconBgClass} ${token.iconColorClass}`}
+          >
+            <CategoryIcon type={eventType} className="h-5 w-5" />
+          </span>
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${token.badgeClass}`}
+              >
+                {token.shortLabel}
+              </span>
+            </div>
+            <p className="mt-1 text-sm font-bold leading-snug text-[#172554]">
+              {title}
+            </p>
+            {detail && (
+              <p className="mt-0.5 text-xs text-[#64748B]">{detail}</p>
+            )}
+            {notes && (
+              <p className="mt-1 rounded-xl bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#475569]">
+                {notes}
+              </p>
+            )}
+
+            {photos.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {photos.map((photo) =>
+                  photo.signed_url ? (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      onClick={() => onOpenPhoto?.(photo)}
+                      aria-label={`Abrir foto privada de ${title}`}
+                      className="group relative aspect-[4/3] w-24 cursor-pointer overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] shadow-2xs transition hover:border-[#7C3AED]"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photo.signed_url}
+                        alt={`Foto privada: ${title}`}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition group-hover:scale-105"
+                      />
+                    </button>
+                  ) : null,
+                )}
+              </div>
+            )}
+
+            <p className="mt-2 text-[11px] text-[#64748B]">
+              Por <strong className="text-[#172554]">{authorDisplay}</strong> ·{" "}
+              <span className="tabular-nums">salvo em {savedAtLabel}</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <span className="rounded-lg bg-[#F8FAFC] px-2 py-1 font-mono text-xs font-bold tabular-nums text-[#172554]">
+            {timeLabel}
+          </span>
+          {canDelete && onToggleConfirmDelete && (
+            <button
+              type="button"
+              onClick={onToggleConfirmDelete}
+              aria-label={`Excluir registro ${title}`}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-50"
+            >
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Excluir</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isConfirmingDelete && onConfirmDelete && onToggleConfirmDelete && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-3 text-xs">
+          <span className="font-semibold text-red-900">
+            Confirmar exclusão deste registro?
+          </span>
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={onConfirmDelete}
+            className="min-h-9 cursor-pointer rounded-xl bg-red-700 px-3.5 py-1.5 font-bold text-white hover:bg-red-800 disabled:opacity-60"
+          >
+            {isDeleting ? "Excluindo..." : "Confirmar"}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleConfirmDelete}
+            className="min-h-9 cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-1.5 font-semibold text-[#172554] hover:bg-[#F8FAFC]"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}

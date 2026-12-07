@@ -1,18 +1,34 @@
 "use client";
 
+import {
+  Baby,
+  Bell,
+  Clock,
+  Droplets,
+  Milk,
+  Moon,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  UserCog,
+  Users,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   FAMILY_ROLE_LABELS_PT_BR,
+  FEEDING_UNIT_LABELS_PT_BR,
   RELATIONSHIP_OPTIONS_PT_BR,
   type AuditLogRecord,
   type BabyRecord,
+  type EventType,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
   type FamilyPermissions,
   type FamilyRecord,
   type FamilyRole,
+  type FeedingUnit,
   type MemberBabyAccessRecord,
   type NotificationPreferencesRecord,
   type NotificationRecord,
@@ -26,10 +42,26 @@ import {
   createInvitationSchema,
   updateProfileSchema,
 } from "@babycare/validation";
-import { formatDateTimeBR } from "@babycare/domain";
+import {
+  aggregateFeedingByUnit,
+  formatDateTimeBR,
+  formatDurationPtBr,
+  getLocalDateKey,
+  sumCompletedSleepSeconds,
+} from "@babycare/domain";
+import { ORDERED_CATEGORY_TYPES } from "@/design-system/tokens";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
 import { NotificationsDrawer } from "@/components/NotificationsDrawer";
+import { QuickEventSheet } from "@/components/QuickEventSheet";
+import {
+  ActivitySelectorModal,
+  AppShell,
+  EmptyState,
+  FamilyHeader,
+  SummaryCard,
+  type PrimaryNavTab,
+} from "@/components/ui";
 import { useFamilyRealtime } from "@/hooks/useFamilyRealtime";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
@@ -211,13 +243,17 @@ export function FamilyWorkspace({
     }
   }
 
-  const [activeNav, setActiveNav] = useState<
-    "home" | "timeline" | "babies" | "family"
-  >(selectedBaby ? "home" : activeMembership ? "babies" : "family");
+  const [activeNav, setActiveNav] = useState<PrimaryNavTab>(
+    selectedBaby ? "home" : "more",
+  );
 
   const [familySubTab, setFamilySubTab] = useState<
-    "members" | "audit" | "profile"
-  >("members");
+    "babies" | "members" | "audit" | "profile"
+  >(selectedBaby ? "members" : activeMembership ? "babies" : "members");
+
+  const [registerModalOpen, setRegisterModalOpen] = useState(false);
+  const [quickSheetCategory, setQuickSheetCategory] =
+    useState<EventType | null>(null);
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -594,296 +630,373 @@ export function FamilyWorkspace({
       : FAMILY_ROLE_LABELS_PT_BR[activeMembership.role]
     : null;
 
+  const canRegisterEvents = Boolean(
+    activeMembership &&
+      selectedBaby &&
+      activeMembership.permissions.canCreateEvents,
+  );
+
+  const permittedCategories = ORDERED_CATEGORY_TYPES.filter((cat) => {
+    if (
+      (cat === "health_note" || cat === "medication") &&
+      !isAdmin &&
+      !activeMembership?.permissions.canViewHealthNotes
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const activeSleep =
+    timelineEvents.find(
+      (e) => e.event_type === "sleep" && e.ended_at === null,
+    ) ?? null;
+
+  const todayKey = getLocalDateKey(new Date().toISOString(), displayTimezone);
+  const reportTodayEvents = timelineEvents.filter(
+    (e) => getLocalDateKey(e.occurred_at, displayTimezone) === todayKey,
+  );
+  const reportCompletedSleeps = reportTodayEvents.filter(
+    (e) => e.event_type === "sleep" && e.ended_at !== null,
+  );
+  const reportSleepSec = sumCompletedSleepSeconds(
+    reportCompletedSleeps.map((s) => ({
+      startedAt: s.occurred_at,
+      endedAt: s.ended_at,
+    })),
+  );
+  const reportFeedings = reportTodayEvents.filter(
+    (e) => e.event_type === "feeding",
+  );
+  const reportFeedingTotals = aggregateFeedingByUnit(
+    reportFeedings.map((f) => ({
+      amount: f.feeding?.amount,
+      unit: f.feeding?.unit,
+    })),
+  );
+  const reportFeedingSummary = (
+    Object.entries(reportFeedingTotals) as Array<[FeedingUnit, number]>
+  )
+    .map(([unit, val]) => `${val} ${FEEDING_UNIT_LABELS_PT_BR[unit]}`)
+    .join(" · ");
+  const reportDiapersCount = reportTodayEvents.filter(
+    (e) => e.event_type === "diaper",
+  ).length;
+  const reportActivitiesCount = reportTodayEvents.filter(
+    (e) => e.event_type === "activity" || e.event_type === "bath",
+  ).length;
+
+  const hideBottomNav = Boolean(
+    registerModalOpen || quickSheetCategory || notificationsOpen,
+  );
+
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-between px-4 pb-24 pt-4 sm:px-6 sm:pb-10 sm:pt-6">
-      <div className="space-y-5">
-        {/* Barra superior slim estilo app (Família selecionada + Papel + Navegação Desktop + Sair) */}
-        <header className="rounded-3xl border border-[#e9e2d8] bg-white px-4 py-3.5 shadow-2xs sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-base font-extrabold tracking-tight text-[#2e6f6d]">
-                BabyCare
-              </span>
-              <span
-                aria-hidden="true"
-                className="hidden text-[#dcd4c8] sm:inline"
-              >
-                |
-              </span>
-              {memberships.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    id="family-switcher"
-                    aria-label="Família selecionada"
-                    value={activeMembership?.family.id ?? ""}
-                    onChange={(e) => handleFamilySwitch(e.target.value)}
-                    className="cursor-pointer rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-2.5 py-1 text-xs font-bold text-[#1c2731] outline-none focus:border-[#2e6f6d]"
-                  >
-                    {memberships.map((m) => (
-                      <option key={m.family.id} value={m.family.id}>
-                        {m.family.name}
-                      </option>
-                    ))}
-                  </select>
-                  {roleBadgeLabel && (
-                    <span className="rounded-full bg-[#e6f2f1] px-2.5 py-0.5 text-[11px] font-bold text-[#2e6f6d]">
-                      {roleBadgeLabel}
-                    </span>
-                  )}
-                  <span
-                    title={
-                      realtimeStatus === "live"
-                        ? "Sincronização em tempo real ativa"
-                        : realtimeStatus === "connecting"
-                          ? "Conectando sincronização em tempo real"
-                          : "Sincronização em tempo real indisponível"
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      realtimeStatus === "live"
-                        ? "bg-emerald-50 text-emerald-800"
-                        : realtimeStatus === "connecting"
-                          ? "bg-amber-50 text-amber-800"
-                          : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        realtimeStatus === "live"
-                          ? "bg-emerald-500"
-                          : realtimeStatus === "connecting"
-                            ? "bg-amber-500"
-                            : "bg-slate-400"
-                      }`}
-                    />
-                    {realtimeStatus === "live"
-                      ? "Ao vivo"
-                      : realtimeStatus === "connecting"
-                        ? "Conectando"
-                        : "Offline"}
-                  </span>
-                </div>
-              ) : (
-                <span className="text-xs font-medium text-[#5a6772]">
-                  Sem família ativa
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {activeMembership && (
-                <button
-                  type="button"
-                  aria-label={
-                    unreadNotificationsCount > 0
-                      ? `Notificações (${unreadNotificationsCount} não lidas)`
-                      : "Notificações"
-                  }
-                  onClick={() => setNotificationsOpen(true)}
-                  className="relative inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-2.5 py-1.5 text-xs font-semibold text-[#1c2731] transition hover:bg-[#f1ebe2]"
-                >
-                  <span aria-hidden="true">🔔</span>
-                  <span className="hidden sm:inline">Alertas</span>
-                  {unreadNotificationsCount > 0 && (
-                    <span className="inline-flex min-w-4.5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.25 text-[10px] font-extrabold text-white">
-                      {unreadNotificationsCount > 99
-                        ? "99+"
-                        : unreadNotificationsCount}
-                    </span>
-                  )}
-                </button>
-              )}
-              <span className="hidden text-xs text-[#5a6772] sm:inline">
-                {profile.full_name || userEmail}
-              </span>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="cursor-pointer rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-3 py-1.5 text-xs font-semibold text-[#1c2731] transition hover:bg-[#f1ebe2]"
-              >
-                Sair
-              </button>
-            </div>
-          </div>
-
-          {/* Navegação Desktop (oculta no celular onde vale a barra inferior fixa) */}
-          <nav
-            aria-label="Navegação principal"
-            className="mt-3 hidden items-center justify-between gap-2 border-t border-[#e9e2d8] pt-3 sm:flex"
+    <AppShell
+      activeTab={activeNav}
+      canRegister={canRegisterEvents}
+      onSelectTab={(tab) => setActiveNav(tab)}
+      onOpenRegister={() => setRegisterModalOpen(true)}
+      hideBottomNav={hideBottomNav}
+      header={
+        <FamilyHeader
+          families={memberships.map((m) => ({
+            id: m.family.id,
+            name: m.family.name,
+          }))}
+          activeFamilyId={activeMembership?.family.id ?? null}
+          roleBadgeLabel={roleBadgeLabel}
+          selectedBaby={selectedBaby}
+          timeZone={displayTimezone}
+          userDisplayName={profile.full_name || userEmail}
+          realtimeStatus={realtimeStatus}
+          unreadNotificationsCount={unreadNotificationsCount}
+          onSwitchFamily={handleFamilySwitch}
+          onOpenNotifications={() => setNotificationsOpen(true)}
+          onSignOut={handleSignOut}
+        />
+      }
+      footer={
+        <footer className="rounded-[20px] border border-[#E2E8F0] bg-white px-4 py-3 text-xs leading-relaxed text-[#64748B]">
+          <strong className="text-[#172554]">Aviso importante:</strong> o
+          BabyCare apenas registra informações fornecidas pelos responsáveis e
+          não realiza diagnósticos, prescrições ou recomendações médicas.
+        </footer>
+      }
+    >
+      {activeMembership &&
+        deviceTimezone &&
+        deviceTimezone !== displayTimezone && (
+          <div
+            role="note"
+            className="flex items-start gap-2 rounded-[18px] border border-[#FEF08A] bg-[#FEFCE8] px-4 py-2.5 text-xs text-amber-950"
           >
-            <div className="flex gap-2">
-              {(
-                [
-                  { id: "home", label: "Início" },
-                  { id: "timeline", label: "Diário" },
-                  { id: "babies", label: `Bebês (${activeBabies.length})` },
-                  { id: "family", label: "Família e perfil" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveNav(item.id)}
-                  className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                    activeNav === item.id
-                      ? "bg-[#2e6f6d] text-white"
-                      : "bg-[#faf7f2] text-[#5a6772] hover:text-[#1c2731]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNav("family");
-                setFamilySubTab("members");
-                setShowNewFamilyForm((prev) => !prev);
-              }}
-              className="cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-3 py-1.5 text-xs font-bold text-[#2e6f6d] transition hover:bg-[#e6f2f1]"
-            >
-              {showNewFamilyForm ? "Fechar nova família" : "+ Nova família"}
-            </button>
-          </nav>
-        </header>
-
-        {activeMembership &&
-          deviceTimezone &&
-          deviceTimezone !== displayTimezone && (
-            <div
-              role="note"
-              className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-950"
-            >
-              🕒 Seu aparelho está no fuso <strong>{deviceTimezone}</strong>. Os
+            <Clock
+              aria-hidden="true"
+              className="mt-0.5 h-4 w-4 shrink-0 text-[#A16207]"
+            />
+            <span>
+              Seu aparelho está no fuso <strong>{deviceTimezone}</strong>. Os
               horários da rotina estão sendo exibidos no fuso configurado da
               família (<strong>{displayTimezone}</strong>).
-            </div>
-          )}
-
-        {feedback && (
-          <div
-            role={feedback.type === "error" ? "alert" : "status"}
-            className={`rounded-2xl border px-4 py-3 text-sm font-medium ${
-              feedback.type === "error"
-                ? "border-red-200 bg-red-50 text-red-800"
-                : "border-emerald-200 bg-emerald-50 text-emerald-900"
-            }`}
-          >
-            {feedback.text}
+            </span>
           </div>
         )}
 
-        {/* INÍCIO ou DIÁRIO */}
-        {(activeNav === "home" || activeNav === "timeline") &&
-          activeMembership &&
-          (selectedBaby ? (
-            <DailyDashboardAndTimeline
-              mode={activeNav}
-              familyId={activeMembership.family.id}
-              babies={activeBabies}
-              selectedBaby={selectedBaby}
-              userId={userId}
-              permissions={activeMembership.permissions}
-              isAdmin={isAdmin}
-              timeZone={displayTimezone}
-              events={timelineEvents}
-              onSelectBaby={handleBabySwitch}
-              onOpenTimeline={() => setActiveNav("timeline")}
-              onFeedback={handleFeedback}
-            />
-          ) : (
-            <section className="rounded-3xl border border-[#e9e2d8] bg-white p-6 shadow-2xs">
-              <h1 className="text-lg font-extrabold text-[#1c2731]">
-                Cadastre o primeiro bebê da família
-              </h1>
-              <p className="mt-1.5 text-sm text-[#5a6772]">
-                Assim que cadastrar um bebê, o dashboard de ações rápidas (sono,
-                alimentação, fraldas, banho, medicamentos e atividades) e a linha
-                do tempo ficarão prontos aqui.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveNav("babies")}
-                className="mt-4 cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-3 text-sm font-bold text-white hover:bg-[#235957]"
-              >
-                Cadastrar bebê agora
-              </button>
-            </section>
-          ))}
+      {feedback && (
+        <div
+          role={feedback.type === "error" ? "alert" : "status"}
+          className={`rounded-[18px] border px-4 py-3 text-sm font-medium ${
+            feedback.type === "error"
+              ? "border-red-200 bg-[#FEF2F2] text-red-900"
+              : "border-emerald-200 bg-[#ECFDF5] text-emerald-900"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
 
-        {/* BEBÊS */}
-        {activeNav === "babies" && activeMembership && (
-          <BabiesSection
-            familyId={activeMembership.family.id}
+      {/* 1 & 2. INÍCIO ou DIÁRIO */}
+      {(activeNav === "home" || activeNav === "timeline") &&
+        activeMembership &&
+        (selectedBaby ? (
+          <DailyDashboardAndTimeline
+            mode={activeNav}
+            babies={activeBabies}
+            selectedBaby={selectedBaby}
             userId={userId}
-            canManageBabies={canManageBabies}
+            permissions={activeMembership.permissions}
+            isAdmin={isAdmin}
             timeZone={displayTimezone}
-            babies={babies}
-            activeBabyId={selectedBaby?.id ?? null}
-            onSelectBaby={(babyId) => {
-              handleBabySwitch(babyId);
-              setActiveNav("home");
-            }}
+            events={timelineEvents}
+            onSelectBaby={handleBabySwitch}
+            onOpenTimeline={() => setActiveNav("timeline")}
+            onOpenQuickSheet={(cat) => setQuickSheetCategory(cat)}
             onFeedback={handleFeedback}
           />
-        )}
+        ) : (
+          <EmptyState
+            title="Cadastre o primeiro bebê da família"
+            description="Assim que cadastrar um bebê, o dashboard Colorido Premium, as ações rápidas e a linha do tempo ficarão prontos aqui."
+            icon={<Baby aria-hidden="true" className="h-6 w-6" />}
+            actionLabel="Cadastrar bebê agora"
+            onAction={() => {
+              setActiveNav("more");
+              setFamilySubTab("babies");
+            }}
+          />
+        ))}
 
-        {/* FAMÍLIA, CONVITES, AUDITORIA E PERFIL */}
-        {activeNav === "family" && (
-          <div className="space-y-5">
-            {/* Sub-abas da seção Família */}
+      {/* 4. RELATÓRIOS (Indicadores reais conectados ao Supabase) */}
+      {activeNav === "reports" &&
+        activeMembership &&
+        (selectedBaby ? (
+          <section className="space-y-5">
+            <div className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h1 className="text-xl font-extrabold tracking-tight text-[#172554]">
+                    Relatórios · {selectedBaby.nickname || selectedBaby.name}
+                  </h1>
+                  <p className="mt-0.5 text-xs text-[#64748B]">
+                    Indicadores reais de hoje calculados diretamente dos
+                    registros salvos (sem interpretação clínica).
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#F3EEFF] px-3 py-1 text-[11px] font-bold text-[#6D28D9]">
+                  Hoje ({reportTodayEvents.length} registros)
+                </span>
+              </div>
+
+              {reportTodayEvents.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState
+                    title="Sem registros para consolidar hoje"
+                    description="Os indicadores aparecem automaticamente conforme sono, alimentação, fraldas e atividades são registrados."
+                    actionLabel={
+                      canRegisterEvents ? "Registrar atividade" : undefined
+                    }
+                    onAction={
+                      canRegisterEvents
+                        ? () => setRegisterModalOpen(true)
+                        : undefined
+                    }
+                  />
+                </div>
+              ) : (
+                <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <SummaryCard
+                    tone="sleep"
+                    icon={<Moon aria-hidden="true" className="h-5 w-5" />}
+                    label="Sono concluído"
+                    value={
+                      reportCompletedSleeps.length > 0
+                        ? formatDurationPtBr(reportSleepSec)
+                        : "0min"
+                    }
+                    helper={`${reportCompletedSleeps.length} período(s) concluído(s)`}
+                  />
+                  <SummaryCard
+                    tone="feeding"
+                    icon={<Milk aria-hidden="true" className="h-5 w-5" />}
+                    label="Alimentação"
+                    value={`${reportFeedings.length} reg.`}
+                    helper={
+                      reportFeedingSummary || "Sem volume numérico informado"
+                    }
+                  />
+                  <SummaryCard
+                    tone="diaper"
+                    icon={<Droplets aria-hidden="true" className="h-5 w-5" />}
+                    label="Fraldas"
+                    value={`${reportDiapersCount} troca(s)`}
+                    helper="Trocas registradas hoje"
+                  />
+                  <SummaryCard
+                    tone="activity"
+                    icon={<Sparkles aria-hidden="true" className="h-5 w-5" />}
+                    label="Banho e atividades"
+                    value={`${reportActivitiesCount} reg.`}
+                    helper="Banhos e passeios no dia"
+                  />
+                </dl>
+              )}
+            </div>
+
+            <div className="rounded-[20px] border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3.5 text-xs text-[#64748B]">
+              <strong className="text-[#172554]">Próxima evolução (Fase G):</strong>{" "}
+              visões semanais e mensais com gráficos comparativos descritivos.
+              Os números exibidos acima são 100% reais e nunca misturam unidades
+              incompatíveis (ml, g, oz, porções).
+            </div>
+          </section>
+        ) : (
+          <EmptyState
+            title="Selecione ou cadastre um bebê"
+            description="Os relatórios são calculados individualmente para cada bebê autorizado."
+            actionLabel="Ir para Bebês"
+            onAction={() => {
+              setActiveNav("more");
+              setFamilySubTab("babies");
+            }}
+          />
+        ))}
+
+      {/* 5. MAIS — Central de funcionalidades reais (Bebês, Família, Auditoria, Notificações, Perfil e LGPD) */}
+      {activeNav === "more" && (
+        <div className="space-y-5">
+          <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="text-lg font-extrabold text-[#172554]">
+                  Mais e Configurações
+                </h1>
+                <p className="text-xs text-[#64748B]">
+                  Gerencie bebês, participantes, notificações e privacidade LGPD.
+                </p>
+              </div>
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFamilySubTab("members")}
-                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold ${
-                    familySubTab === "members"
-                      ? "bg-[#2e6f6d] text-white"
-                      : "border border-[#e9e2d8] bg-white text-[#5a6772]"
-                  }`}
-                >
-                  Participantes e convites
-                </button>
-                {isAdmin && (
+                {activeMembership && (
                   <button
                     type="button"
-                    onClick={() => setFamilySubTab("audit")}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold ${
-                      familySubTab === "audit"
-                        ? "bg-[#2e6f6d] text-white"
-                        : "border border-[#e9e2d8] bg-white text-[#5a6772]"
-                    }`}
+                    onClick={() => setNotificationsOpen(true)}
+                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-[#F3EEFF] px-3 text-xs font-bold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
                   >
-                    Auditoria ({auditLogs.length})
+                    <Bell aria-hidden="true" className="h-4 w-4" />
+                    <span>Notificações</span>
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => setFamilySubTab("profile")}
-                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold ${
-                    familySubTab === "profile"
-                      ? "bg-[#2e6f6d] text-white"
-                      : "border border-[#e9e2d8] bg-white text-[#5a6772]"
-                  }`}
+                  onClick={() => {
+                    setFamilySubTab("members");
+                    setShowNewFamilyForm((prev) => !prev);
+                  }}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#7C3AED] bg-white px-3 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
                 >
-                  Meu perfil
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  <span>
+                    {showNewFamilyForm ? "Fechar nova família" : "Nova família"}
+                  </span>
                 </button>
               </div>
+            </div>
+
+            {/* Sub-abas da central Mais (somente funcionalidades reais conectadas ao Supabase) */}
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {activeMembership && (
+                <button
+                  type="button"
+                  onClick={() => setFamilySubTab("babies")}
+                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                    familySubTab === "babies"
+                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                      : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                  }`}
+                >
+                  <Baby aria-hidden="true" className="h-4 w-4" />
+                  <span>Bebês ({activeBabies.length})</span>
+                </button>
+              )}
 
               <button
                 type="button"
-                onClick={() => {
-                  setFamilySubTab("members");
-                  setShowNewFamilyForm((prev) => !prev);
-                }}
-                className="cursor-pointer rounded-full border border-[#2e6f6d] bg-white px-3.5 py-1.5 text-xs font-bold text-[#2e6f6d] sm:hidden"
+                onClick={() => setFamilySubTab("members")}
+                className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                  familySubTab === "members"
+                    ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                    : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                }`}
               >
-                {showNewFamilyForm ? "Fechar" : "+ Nova família"}
+                <Users aria-hidden="true" className="h-4 w-4" />
+                <span>Família</span>
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setFamilySubTab("audit")}
+                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                    familySubTab === "audit"
+                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                      : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                  }`}
+                >
+                  <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                  <span>Auditoria ({auditLogs.length})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setFamilySubTab("profile")}
+                className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                  familySubTab === "profile"
+                    ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                    : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                }`}
+              >
+                <UserCog aria-hidden="true" className="h-4 w-4" />
+                <span>Perfil e LGPD</span>
               </button>
             </div>
+          </section>
+
+          {/* Bebês dentro de Mais */}
+          {familySubTab === "babies" && activeMembership && (
+            <BabiesSection
+              familyId={activeMembership.family.id}
+              userId={userId}
+              canManageBabies={canManageBabies}
+              timeZone={displayTimezone}
+              babies={babies}
+              activeBabyId={selectedBaby?.id ?? null}
+              onSelectBaby={(babyId) => {
+                handleBabySwitch(babyId);
+                setActiveNav("home");
+              }}
+              onFeedback={handleFeedback}
+            />
+          )}
 
             {/* Criar nova família */}
             {familySubTab === "members" && showNewFamilyForm && (
@@ -1640,45 +1753,34 @@ export function FamilyWorkspace({
             )}
           </div>
         )}
-      </div>
 
-      <footer className="mt-8 rounded-2xl border border-[#e9e2d8] bg-white/80 px-4 py-3 text-xs leading-relaxed text-[#5a6772]">
-        <strong className="text-[#1c2731]">Aviso importante:</strong> o BabyCare
-        apenas registra informações fornecidas pelos responsáveis e não realiza
-        diagnósticos, prescrições ou recomendações médicas.
-      </footer>
+      {registerModalOpen && selectedBaby && (
+        <ActivitySelectorModal
+          babyName={selectedBaby.nickname || selectedBaby.name}
+          categories={permittedCategories}
+          onSelect={(cat) => {
+            setRegisterModalOpen(false);
+            setQuickSheetCategory(cat);
+          }}
+          onClose={() => setRegisterModalOpen(false)}
+        />
+      )}
 
-      {/* BARRA DE NAVEGAÇÃO INFERIOR ESTILO APP MOBILE */}
-      <nav
-        aria-label="Navegação móvel"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#e9e2d8] bg-white/95 px-2 py-2 backdrop-blur-xs sm:hidden"
-      >
-        {(
-          [
-            { id: "home", label: "Início", emoji: "🏠" },
-            { id: "timeline", label: "Diário", emoji: "🕒" },
-            { id: "babies", label: "Bebês", emoji: "👶" },
-            { id: "family", label: "Família", emoji: "👪" },
-          ] as const
-        ).map((item) => {
-          const active = activeNav === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveNav(item.id)}
-              className={`flex cursor-pointer flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-bold transition ${
-                active ? "bg-[#e6f2f1] text-[#2e6f6d]" : "text-[#5a6772]"
-              }`}
-            >
-              <span aria-hidden="true" className="text-base leading-none">
-                {item.emoji}
-              </span>
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {quickSheetCategory && activeMembership && selectedBaby && (
+        <QuickEventSheet
+          familyId={activeMembership.family.id}
+          baby={selectedBaby}
+          userId={userId}
+          canUploadPhotos={
+            isAdmin || activeMembership.permissions.canUploadPhotos
+          }
+          category={quickSheetCategory}
+          timeZone={displayTimezone}
+          activeSleep={activeSleep}
+          onClose={() => setQuickSheetCategory(null)}
+          onFeedback={handleFeedback}
+        />
+      )}
 
       {notificationsOpen && activeMembership && (
         <NotificationsDrawer
@@ -1693,6 +1795,6 @@ export function FamilyWorkspace({
           onFeedback={handleFeedback}
         />
       )}
-    </div>
+    </AppShell>
   );
 }
