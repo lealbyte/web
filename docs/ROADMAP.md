@@ -35,17 +35,25 @@
 - Notificações automáticas para pais com preferências, proteção LGPD, horário de silêncio e cartão de passagem de turno (`0011`).
 **Saída:** fluxo ponta a ponta validado com testes reais e navegador (desktop e celular).
 
-## Fase 5 — Homologação MVP ✅ Concluída
+## Fase 5 — Homologação e Publicação MVP ✅ Concluída
 - PWA instalável (`manifest.webmanifest`, ícones e metadados mobile).
 - Aviso de fuso horário em viagem e bloco Privacidade/LGPD com exportação JSON para administradores.
 - Cobertura dos 5 testes obrigatórios de `docs/SECURITY-LGPD.md` (incluindo `viewer` somente leitura e auditoria do bundle compilado `.next/static`).
-- Documentação e checklist de pré-produção atualizados.
-**Saída:** MVP Web/PWA homologado e pronto para decisão de deploy em produção ou evolução para Fase 6.
+- Produção configurada em Supabase `babycare-prod` (`sa-east-1`, 11 migrações aplicadas, Google OAuth + confirmação de e-mail) e publicada na Vercel (`https://web-swart-five-81.vercel.app`).
+**Saída:** MVP Web/PWA homologado e publicado em produção.
 
-## Fase 6 — Evolução (Pós-MVP) ⏳ Não iniciada
-- Checklist de rotina.
-- Modo offline completo com fila persistente e sincronização.
-- Relatórios semanal/mensal e exportação PDF.
-- Agenda de consultas, vacinas e curvas de crescimento.
-- Resumo assistido por IA (somente informativo, sem aconselhamento clínico).
+## Identidade Visual Colorido Premium (Fases A–G) ✅ Concluída
+- **Fase A:** Tokens oficiais (`#7C3AED`, `#A78BFA`, `#FB7185`, `#FACC15`, `#38BDF8`, `#34D399`), ícones Lucide arredondados, 15 componentes reutilizáveis em `apps/web/src/components/ui/`, `AppShell` responsivo e barra inferior de 5 posições (`Início`, `Diário`, `+ Registrar`, `Relatórios`, `Mais`).
+- **Fase B (Telas 01–05):** Boas-vindas com ilustração vetorial, Login, Cadastro com papel/termos, Recuperação/Redefinição de senha, Convites e Bebês com edição inline real.
+- **Fase C (Telas 06–07):** Dashboard com Card "Agora" dinâmico (dormindo ao vivo / acordado com última atividade / primeiro uso) e Seletor "O que vai registrar?" com atalho de sono em andamento.
+- **Fase D (Telas 08–10):** Formulários dedicados de Sono (cronômetro ao vivo, modo manual com cálculo de duração, histórico de hoje), Alimentação (8 cartões visuais, stepper sem misturar unidades, lados de peito, aceitação visual) e Fralda (4 cartões de 1 toque, consistência informativa e assadura).
+- **Fase E (Telas 11–14):** Formulários dedicados de Banho, Medicamento (rosa/roxo `#C026D3`, horário previsto e confirmação explícita obrigatória), Atividade/Passeio e Saúde/Observações (aviso não-médico, temperatura rápida, humor e chips de sintomas).
+- **Fase F (Telas 15, 16 e 23):** Diário com calendário e filtros, Detalhe completo do evento com trilha de auditoria para administrador e Galeria privada agrupada por data com links assinados de 5 min.
+- **Fase G (Telas 17, 18, 19, 24, 25 e 26):** Relatórios reais (`Hoje`, `Semana`, `Mês`) com gráficos SVG acessíveis e resumo textual, Família/Permissões com avatares circulares, Central Mais sem destinos vazios, Passagem de turno, Notificações e Perfil/LGPD.
+**Saída:** todas as telas do MVP no padrão Colorido Premium testadas (`34/34` testes unitários + E2E desktop/celular) e enviadas para `origin/master`.
+
+## Fase 6 / Fase H — Evolução (Pós-MVP) ⏳ Aguardando decisão e novas migrações SQL
+- **Fase H (Telas 20, 21 e 22):** Agenda de consultas, Vacinas e Crescimento (exige novas tabelas + políticas RLS no Supabase de desenvolvimento e produção antes da publicação).
+- Checklist de rotina e modo offline completo com fila persistente.
+- Exportação PDF e resumo assistido por IA (somente informativo, sem aconselhamento clínico).
 - App nativo Android/iOS (Expo) com push nativo e publicação nas lojas.
