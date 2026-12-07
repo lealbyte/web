@@ -38,7 +38,10 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     const tableMatches = [...sql.matchAll(/CREATE TABLE public\.([a-z_]+)/g)];
     const tables = tableMatches.map((m) => m[1]).filter(Boolean) as string[];
 
-    expect(tables.length).toBeGreaterThanOrEqual(17);
+    expect(tables.length).toBeGreaterThanOrEqual(20);
+    expect(tables).toContain("baby_appointments");
+    expect(tables).toContain("baby_vaccines");
+    expect(tables).toContain("baby_growth_measurements");
 
     for (const table of tables) {
       expect(sql).toContain(
