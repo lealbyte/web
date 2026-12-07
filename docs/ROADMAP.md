@@ -52,11 +52,12 @@
 - **Fase G (Telas 17, 18, 19, 24, 25 e 26):** Relatórios reais (`Hoje`, `Semana`, `Mês`) com gráficos SVG acessíveis e resumo textual, Família/Permissões com avatares circulares, Central Mais sem destinos vazios, Passagem de turno, Notificações e Perfil/LGPD.
 **Saída:** todas as telas do MVP no padrão Colorido Premium testadas (`34/34` testes unitários + E2E desktop/celular) e enviadas para `origin/master`.
 
-## Fase 6 / Fase H — Evolução (Pós-MVP) 🔄 Em andamento (Etapas H1 e H2 concluídas em dev)
-- **Fase H — Etapa H1 (`0012`) ✅ Concluída em desenvolvimento (`babycare-dev`):** Migração aditiva [`202612070012_post_mvp_care_records.sql`](../supabase/migrations/202612070012_post_mvp_care_records.sql) com as tabelas `baby_appointments`, `baby_vaccines` e `baby_growth_measurements`, RLS forçada (20 tabelas privadas validadas no teste estático), auditoria, idempotência e Realtime.
-- **Fase H — Etapa H2 (Telas 20, 21 e 22) ✅ Concluída em desenvolvimento:** Agenda de consultas (`AppointmentsSection`), Vacinas com comprovante privado e aviso não-clínico (`VaccinesSection`) e Crescimento com gráfico histórico acessível e resumo textual (`GrowthSection`), integrados na central `Mais` com `36/36` testes unitários e validação E2E desktop/celular.
-- **Fase H — Etapa H3 (Produção) ⏳ Aguardando aplicação do SQL `0012` no `babycare-prod` e aprovação explícita para `git push` / deploy na Vercel.**
-- Checklist de rotina e modo offline completo com fila persistente.
-- Exportação PDF e resumo assistido por IA (somente informativo, sem aconselhamento clínico).
-- App nativo Android/iOS (Expo) com push nativo e publicação nas lojas.
+## Fase 6 / Fase H — Evolução (Pós-MVP) 🔄 Em andamento (Fase H concluída em produção)
+- **Fase H — Etapa H1 (`0012`) ✅ Concluída (`babycare-dev` e `babycare-prod`):** Migração aditiva [`202612070012_post_mvp_care_records.sql`](../supabase/migrations/202612070012_post_mvp_care_records.sql) com as tabelas `baby_appointments`, `baby_vaccines` e `baby_growth_measurements`, RLS forçada (20 tabelas privadas validadas no teste estático), auditoria, idempotência e Realtime.
+- **Fase H — Etapa H2 (Telas 20, 21 e 22) ✅ Concluída:** Agenda de consultas (`AppointmentsSection`), Vacinas com comprovante privado e aviso não-clínico (`VaccinesSection`) e Crescimento com gráfico histórico acessível e resumo textual (`GrowthSection`), integrados na central `Mais` com `36/36` testes unitários e validação E2E desktop/celular.
+- **Fase H — Etapa H3 (Produção) ✅ Concluída:** Migração `0012` aplicada no `babycare-prod` e código publicado em `origin/master` / Vercel (`https://web-swart-five-81.vercel.app`).
+- **Próximas evoluções opcionais (não iniciadas):**
+  - Checklist de rotina e modo offline completo com fila persistente.
+  - Exportação PDF e resumo assistido por IA (somente informativo, sem aconselhamento clínico).
+  - App nativo Android/iOS (Expo) com push nativo e publicação nas lojas.
 
