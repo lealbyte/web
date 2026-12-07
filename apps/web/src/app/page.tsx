@@ -33,7 +33,7 @@ export default async function HomePage() {
         <header className="rounded-2xl border border-[#e5e0d8] bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center rounded-full bg-[#e6f2f1] px-3 py-1 text-xs font-semibold text-[#2e6f6d]">
-              Fase 2A — Identidade e Família
+              Fase 2 — Identidade e Família
             </span>
             <span className="text-xs font-medium text-[#52606d]">
               Horário local ({DEFAULT_TIMEZONE}): {formattedNowBr}

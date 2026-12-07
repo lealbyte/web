@@ -7,6 +7,7 @@ import { signInSchema } from "@babycare/validation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 import { getSafeInternalRedirect } from "@/lib/redirect";
+import { GoogleAuthButton } from "@/components/GoogleAuthButton";
 
 interface LoginFormProps {
   nextPath?: string;
@@ -55,7 +56,18 @@ export function LoginForm({ nextPath, initialError }: LoginFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+    <div className="space-y-4">
+      <GoogleAuthButton nextPath={safeNext} label="Entrar com Google" />
+
+      <div className="relative flex items-center py-1" aria-hidden="true">
+        <div className="flex-grow border-t border-[#e5e0d8]" />
+        <span className="mx-3 text-xs font-medium text-[#52606d]">
+          ou com e-mail e senha
+        </span>
+        <div className="flex-grow border-t border-[#e5e0d8]" />
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
         <div
           role="alert"
@@ -134,6 +146,7 @@ export function LoginForm({ nextPath, initialError }: LoginFormProps) {
           Criar conta
         </Link>
       </p>
-    </form>
+      </form>
+    </div>
   );
 }

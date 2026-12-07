@@ -88,6 +88,9 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
         expect(content, `Segredo detectado em ${file}`).not.toContain(
           "SUPABASE_SERVICE_ROLE_KEY",
         );
+        expect(content, `Segredo OAuth detectado em ${file}`).not.toContain(
+          "GOOGLE_CLIENT_SECRET",
+        );
       }
     }
   });

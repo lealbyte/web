@@ -46,7 +46,8 @@ Pré-requisitos: **Node.js 22+** e **pnpm 12+**.
    pnpm dev
    ```
    - Página inicial: `http://localhost:3000`
-   - Login / Cadastro / Recuperação: `/entrar`, `/cadastro`, `/recuperar-senha`
+   - Login (e-mail/senha e Google OAuth) / Cadastro / Recuperação: `/entrar`, `/cadastro`, `/recuperar-senha`
+   - Callback OAuth/PKCE autorizado: `/auth/callback` (o `Client Secret` do Google fica exclusivamente no painel do Supabase, nunca no código)
    - Painel privado (famílias, participantes, convites, permissões e auditoria): `/app`
    - Aceite de convite: `/convite/<token>`
    - Saúde da aplicação: `/api/health`
