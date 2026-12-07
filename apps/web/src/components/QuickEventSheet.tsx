@@ -4,9 +4,6 @@ import { CheckCircle2, Clock, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
-  ACTIVITY_SUBTYPE_OPTIONS_PT_BR,
-  BABY_MOOD_LABELS_PT_BR,
-  BATH_SUBTYPE_OPTIONS_PT_BR,
   type BabyMood,
   type BabyRecord,
   type BreastSide,
@@ -33,8 +30,12 @@ import {
   localDateTimeToUtcIso,
 } from "@babycare/domain";
 import { CATEGORY_TOKENS } from "@/design-system/tokens";
+import { ActivityFormSection } from "@/components/forms/ActivityFormSection";
+import { BathFormSection } from "@/components/forms/BathFormSection";
 import { DiaperFormSection } from "@/components/forms/DiaperFormSection";
 import { FeedingFormSection } from "@/components/forms/FeedingFormSection";
+import { HealthNoteFormSection } from "@/components/forms/HealthNoteFormSection";
+import { MedicationFormSection } from "@/components/forms/MedicationFormSection";
 import {
   ActiveSleepSection,
   SleepFormSection,
@@ -128,7 +129,9 @@ export function QuickEventSheet({
   const [medName, setMedName] = useState("");
   const [medDose, setMedDose] = useState("");
   const [medUnit, setMedUnit] = useState("gotas");
+  const [medScheduledLocal, setMedScheduledLocal] = useState("");
   const [medGuidance, setMedGuidance] = useState("");
+  const [medConfirmed, setMedConfirmed] = useState(false);
 
   // Saúde / Observação
   const [temperature, setTemperature] = useState("");
@@ -400,6 +403,17 @@ export function QuickEventSheet({
         }
         createdEventId = data as string | null;
       } else if (category === "medication") {
+        if (!medConfirmed) {
+          setLocalError(
+            "Marque a confirmação de administração antes de salvar o medicamento.",
+          );
+          return;
+        }
+        let scheduledAtIso: string | null = null;
+        if (medScheduledLocal.trim()) {
+          scheduledAtIso = parseOccurredIso(medScheduledLocal);
+          if (!scheduledAtIso) return;
+        }
         const doseNum = medDose.trim() ? Number(medDose) : null;
         const parsed = recordMedicationSchema.safeParse({
           familyId,
@@ -408,7 +422,7 @@ export function QuickEventSheet({
           medicationName: medName,
           doseValue: doseNum,
           doseUnit: medUnit,
-          scheduledAt: null,
+          scheduledAt: scheduledAtIso,
           administeredAt: occurredAtIso,
           guidanceNote: medGuidance,
           notes,
@@ -425,7 +439,7 @@ export function QuickEventSheet({
           p_medication_name: parsed.data.medicationName,
           p_dose_value: parsed.data.doseValue ?? null,
           p_dose_unit: parsed.data.doseUnit,
-          p_scheduled_at: null,
+          p_scheduled_at: parsed.data.scheduledAt ?? null,
           p_administered_at: parsed.data.administeredAt ?? parsed.data.occurredAt,
           p_guidance_note: parsed.data.guidanceNote,
           p_notes: parsed.data.notes,
@@ -500,12 +514,35 @@ export function QuickEventSheet({
         ? "Salvar registro"
         : category === "diaper"
           ? "Salvar troca de fralda"
-          : `Salvar ${token.label}`;
+          : category === "bath"
+            ? "Salvar banho"
+            : category === "medication"
+              ? "Confirmar e salvar medicamento"
+              : category === "activity"
+                ? "Salvar atividade"
+                : "Salvar observação";
 
   const submitButtonClass =
     category === "feeding"
       ? "bg-[#10B981] hover:bg-[#059669]"
-      : "bg-[#7C3AED] hover:bg-[#6D28D9]";
+      : category === "medication"
+        ? "bg-[#C026D3] hover:bg-[#A21CAF]"
+        : "bg-[#7C3AED] hover:bg-[#6D28D9]";
+
+  const sheetTitle =
+    category === "sleep"
+      ? "Sono"
+      : category === "feeding"
+        ? "Alimentação"
+        : category === "diaper"
+          ? "Fralda"
+          : category === "bath"
+            ? "Banho"
+            : category === "medication"
+              ? "Medicamento"
+              : category === "activity"
+                ? "Atividade / Passeio"
+                : "Saúde / Observação";
 
   return (
     <div
@@ -532,13 +569,7 @@ export function QuickEventSheet({
                 id="quick-sheet-title"
                 className="truncate text-lg font-extrabold tracking-tight text-[#172554]"
               >
-                {category === "sleep"
-                  ? "Sono"
-                  : category === "feeding"
-                    ? "Alimentação"
-                    : category === "diaper"
-                      ? "Fralda"
-                      : `Registrar ${token.label}`}
+                {sheetTitle}
               </h2>
               <p className="truncate text-xs font-medium text-[#64748B]">
                 Bebê:{" "}
@@ -634,165 +665,50 @@ export function QuickEventSheet({
               />
             )}
 
-            {/* BANHO (refinamento visual dedicado na Fase E) */}
+            {/* TELA 11 — BANHO */}
             {category === "bath" && (
-              <div>
-                <label className="block text-xs font-bold text-[#172554]">
-                  Tipo de banho
-                </label>
-                <select
-                  value={bathSubtype}
-                  onChange={(e) => setBathSubtype(e.target.value)}
-                  className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                >
-                  {BATH_SUBTYPE_OPTIONS_PT_BR.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <BathFormSection
+                bathSubtype={bathSubtype}
+                onBathSubtypeChange={setBathSubtype}
+              />
             )}
 
-            {/* ATIVIDADE (refinamento visual dedicado na Fase E) */}
+            {/* TELA 13 — ATIVIDADE / PASSEIO */}
             {category === "activity" && (
-              <div>
-                <label className="block text-xs font-bold text-[#172554]">
-                  Tipo de atividade ou passeio
-                </label>
-                <select
-                  value={activitySubtype}
-                  onChange={(e) => setActivitySubtype(e.target.value)}
-                  className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                >
-                  {ACTIVITY_SUBTYPE_OPTIONS_PT_BR.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <ActivityFormSection
+                activitySubtype={activitySubtype}
+                onActivitySubtypeChange={setActivitySubtype}
+              />
             )}
 
-            {/* MEDICAMENTO (refinamento visual dedicado na Fase E) */}
+            {/* TELA 12 — MEDICAMENTO */}
             {category === "medication" && (
-              <>
-                <p className="rounded-2xl border border-[#F5D0FE] bg-[#FDF4FF] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#701A75]">
-                  <strong>Aviso:</strong> registre apenas medicamentos e doses
-                  conforme orientação recebida pelos responsáveis ou pediatra. O
-                  BabyCare não prescreve nem recomenda dosagens.
-                </p>
-                <div>
-                  <label className="block text-xs font-bold text-[#172554]">
-                    Nome do medicamento *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={medName}
-                    onChange={(e) => setMedName(e.target.value)}
-                    placeholder="Ex.: Vitamina D"
-                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-[#172554]">
-                      Dose (opcional)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={medDose}
-                      onChange={(e) => setMedDose(e.target.value)}
-                      placeholder="Ex.: 2"
-                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-[#172554]">
-                      Unidade
-                    </label>
-                    <input
-                      type="text"
-                      value={medUnit}
-                      onChange={(e) => setMedUnit(e.target.value)}
-                      placeholder="gotas, ml, mg..."
-                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#172554]">
-                    Orientação informada pelos responsáveis (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={medGuidance}
-                    onChange={(e) => setMedGuidance(e.target.value)}
-                    placeholder="Ex.: Após a primeira mamada da manhã"
-                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                  />
-                </div>
-              </>
+              <MedicationFormSection
+                medName={medName}
+                medDose={medDose}
+                medUnit={medUnit}
+                medScheduledLocal={medScheduledLocal}
+                medGuidance={medGuidance}
+                medConfirmed={medConfirmed}
+                onMedNameChange={setMedName}
+                onMedDoseChange={setMedDose}
+                onMedUnitChange={setMedUnit}
+                onMedScheduledLocalChange={setMedScheduledLocal}
+                onMedGuidanceChange={setMedGuidance}
+                onMedConfirmedChange={setMedConfirmed}
+              />
             )}
 
-            {/* SAÚDE / OBSERVAÇÃO (refinamento visual dedicado na Fase E) */}
+            {/* TELA 14 — SAÚDE / OBSERVAÇÃO */}
             {category === "health_note" && (
-              <>
-                <p className="rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#0C4A6E]">
-                  <strong>Aviso:</strong> registro informativo para
-                  acompanhamento familiar. Não constitui diagnóstico ou avaliação
-                  médica.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-[#172554]">
-                      Temperatura (°C, opcional)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={temperature}
-                      onChange={(e) => setTemperature(e.target.value)}
-                      placeholder="Ex.: 36,6"
-                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-[#172554]">
-                      Humor / comportamento
-                    </label>
-                    <select
-                      value={mood}
-                      onChange={(e) => setMood(e.target.value as BabyMood | "")}
-                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                    >
-                      <option value="">Não informar</option>
-                      {(Object.keys(BABY_MOOD_LABELS_PT_BR) as BabyMood[]).map(
-                        (k) => (
-                          <option key={k} value={k}>
-                            {BABY_MOOD_LABELS_PT_BR[k]}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#172554]">
-                    Sintomas observados (separados por vírgula, opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={symptomsText}
-                    onChange={(e) => setSymptomsText(e.target.value)}
-                    placeholder="Ex.: coriza leve, irritação"
-                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-                  />
-                </div>
-              </>
+              <HealthNoteFormSection
+                temperature={temperature}
+                mood={mood}
+                symptomsText={symptomsText}
+                onTemperatureChange={setTemperature}
+                onMoodChange={setMood}
+                onSymptomsTextChange={setSymptomsText}
+              />
             )}
 
             {/* DATA E HORÁRIO (para categorias que não são sono) */}
@@ -806,7 +722,11 @@ export function QuickEventSheet({
                     aria-hidden="true"
                     className="h-3.5 w-3.5 text-[#7C3AED]"
                   />
-                  <span>Data e horário da ocorrência</span>
+                  <span>
+                    {category === "medication"
+                      ? "Data e horário administrado"
+                      : "Data e horário da ocorrência"}
+                  </span>
                 </label>
                 <input
                   id="sheet-occurred-at"
