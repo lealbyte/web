@@ -538,3 +538,202 @@ export function formatRelativeElapsedPtBr(
   const days = Math.floor(diffSec / 86_400);
   return days === 1 ? "há 1 dia" : `há ${days} dias`;
 }
+
+export type ReportPeriod = "today" | "week" | "month";
+
+export interface DailyReportBucket {
+  dateKey: string;
+  shortLabel: string;
+  completedSleepMinutes: number;
+  totalEvents: number;
+  feedingCount: number;
+  diaperCount: number;
+}
+
+export interface PeriodReportSummary {
+  period: ReportPeriod;
+  periodLabel: string;
+  daysCount: number;
+  startDateBr: string;
+  endDateBr: string;
+  totalEvents: number;
+  completedSleepSeconds: number;
+  completedSleepLabel: string;
+  completedSleepCount: number;
+  napCount: number;
+  nightSleepCount: number;
+  averageSleepSeconds: number | null;
+  averageSleepLabel: string | null;
+  feedingCount: number;
+  feedingTotalsByUnit: Partial<Record<FeedingUnit, number>>;
+  feedingTotalsLabel: string;
+  diaperCount: number;
+  bathCount: number;
+  activityCount: number;
+  medicationCount: number;
+  healthNoteCount: number;
+  dailyBuckets: DailyReportBucket[];
+  chartAccessibleSummary: string;
+}
+
+function shiftDateKeyUtc(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const utc = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, (d ?? 1) + deltaDays));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${utc.getUTCFullYear()}-${pad(utc.getUTCMonth() + 1)}-${pad(utc.getUTCDate())}`;
+}
+
+/**
+ * Consolida indicadores reais para a Tela 17 — Relatórios (Hoje, Semana e Mês).
+ * Nunca inclui sono em andamento no total concluído, nunca mistura unidades incompatíveis
+ * e nunca produz interpretação clínica.
+ */
+export function buildPeriodReportSummary(params: {
+  events: TimelineEventRecord[];
+  period: ReportPeriod;
+  timeZone?: string;
+  referenceDate?: Date;
+}): PeriodReportSummary {
+  const timeZone = params.timeZone ?? DEFAULT_TIMEZONE;
+  const referenceDate = params.referenceDate ?? new Date();
+  const todayKey = getLocalDateKey(referenceDate.toISOString(), timeZone);
+
+  const daysCount =
+    params.period === "today" ? 1 : params.period === "week" ? 7 : 30;
+  const periodLabel =
+    params.period === "today"
+      ? "Hoje"
+      : params.period === "week"
+        ? "Últimos 7 dias"
+        : "Últimos 30 dias";
+
+  const dateKeys: string[] = [];
+  for (let i = daysCount - 1; i >= 0; i--) {
+    dateKeys.push(shiftDateKeyUtc(todayKey, -i));
+  }
+  const allowedKeys = new Set(dateKeys);
+
+  const periodEvents = params.events.filter((ev) =>
+    allowedKeys.has(getLocalDateKey(ev.occurred_at, timeZone)),
+  );
+
+  const completedSleeps = periodEvents.filter(
+    (ev) => ev.event_type === "sleep" && ev.ended_at !== null,
+  );
+  const completedSleepSeconds = sumCompletedSleepSeconds(
+    completedSleeps.map((s) => ({
+      startedAt: s.occurred_at,
+      endedAt: s.ended_at,
+    })),
+  );
+  const napCount = completedSleeps.filter(
+    (s) => (s.sleep?.sleep_type ?? "nap") === "nap",
+  ).length;
+  const nightSleepCount = completedSleeps.filter(
+    (s) => s.sleep?.sleep_type === "night",
+  ).length;
+  const averageSleepSeconds =
+    completedSleeps.length > 0
+      ? Math.round(completedSleepSeconds / completedSleeps.length)
+      : null;
+
+  const feedings = periodEvents.filter((ev) => ev.event_type === "feeding");
+  const feedingTotalsByUnit = aggregateFeedingByUnit(
+    feedings.map((f) => ({
+      amount: f.feeding?.amount,
+      unit: f.feeding?.unit,
+    })),
+  );
+  const feedingTotalsLabel = (
+    Object.entries(feedingTotalsByUnit) as Array<[FeedingUnit, number]>
+  )
+    .map(([unit, value]) => `${value} ${FEEDING_UNIT_LABELS_PT_BR[unit]}`)
+    .join(" · ");
+
+  const diaperCount = periodEvents.filter(
+    (ev) => ev.event_type === "diaper",
+  ).length;
+  const bathCount = periodEvents.filter(
+    (ev) => ev.event_type === "bath",
+  ).length;
+  const activityCount = periodEvents.filter(
+    (ev) => ev.event_type === "activity",
+  ).length;
+  const medicationCount = periodEvents.filter(
+    (ev) => ev.event_type === "medication",
+  ).length;
+  const healthNoteCount = periodEvents.filter(
+    (ev) => ev.event_type === "health_note",
+  ).length;
+
+  const bucketMap = new Map<string, DailyReportBucket>();
+  for (const key of dateKeys) {
+    const [, month, day] = key.split("-");
+    bucketMap.set(key, {
+      dateKey: key,
+      shortLabel: `${day}/${month}`,
+      completedSleepMinutes: 0,
+      totalEvents: 0,
+      feedingCount: 0,
+      diaperCount: 0,
+    });
+  }
+
+  for (const ev of periodEvents) {
+    const key = getLocalDateKey(ev.occurred_at, timeZone);
+    const bucket = bucketMap.get(key);
+    if (!bucket) continue;
+    bucket.totalEvents += 1;
+    if (ev.event_type === "feeding") bucket.feedingCount += 1;
+    if (ev.event_type === "diaper") bucket.diaperCount += 1;
+    if (ev.event_type === "sleep" && ev.ended_at !== null) {
+      const sec = calculateCompletedSleepSeconds({
+        startedAt: ev.occurred_at,
+        endedAt: ev.ended_at,
+      });
+      if (sec !== null) {
+        bucket.completedSleepMinutes += Math.round(sec / 60);
+      }
+    }
+  }
+
+  const dailyBuckets = dateKeys.map((k) => bucketMap.get(k)!);
+  const completedSleepLabel =
+    completedSleeps.length > 0
+      ? formatDurationPtBr(completedSleepSeconds)
+      : "Sem registro";
+
+  const chartAccessibleSummary =
+    periodEvents.length === 0
+      ? `Sem registros consolidados em ${periodLabel.toLowerCase()}.`
+      : `${periodLabel}: ${periodEvents.length} registro(s) no total, ${completedSleeps.length} sono(s) concluído(s) (${completedSleepLabel}), ${feedings.length} registro(s) de alimentação e ${diaperCount} troca(s) de fralda.`;
+
+  return {
+    period: params.period,
+    periodLabel,
+    daysCount,
+    startDateBr: formatIsoDateBR(dateKeys[0] ?? todayKey),
+    endDateBr: formatIsoDateBR(dateKeys[dateKeys.length - 1] ?? todayKey),
+    totalEvents: periodEvents.length,
+    completedSleepSeconds,
+    completedSleepLabel,
+    completedSleepCount: completedSleeps.length,
+    napCount,
+    nightSleepCount,
+    averageSleepSeconds,
+    averageSleepLabel:
+      averageSleepSeconds !== null
+        ? formatDurationPtBr(averageSleepSeconds)
+        : null,
+    feedingCount: feedings.length,
+    feedingTotalsByUnit,
+    feedingTotalsLabel,
+    diaperCount,
+    bathCount,
+    activityCount,
+    medicationCount,
+    healthNoteCount,
+    dailyBuckets,
+    chartAccessibleSummary,
+  };
+}

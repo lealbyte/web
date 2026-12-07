@@ -200,7 +200,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         .eq("baby_id", selectedBabyId)
         .eq("status", "active")
         .order("occurred_at", { ascending: false })
-        .limit(100);
+        .limit(400);
 
       timelineEvents = (eventRows ?? []).map((row) => {
         const author = firstOrNull(row.author);

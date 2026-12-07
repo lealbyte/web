@@ -3,14 +3,13 @@
 import {
   Baby,
   Bell,
+  ClipboardList,
   Clock,
-  Droplets,
+  Download,
   Images,
-  Milk,
-  Moon,
+  Lock,
   Plus,
   ShieldCheck,
-  Sparkles,
   UserCog,
   Users,
 } from "lucide-react";
@@ -19,7 +18,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   FAMILY_ROLE_LABELS_PT_BR,
-  FEEDING_UNIT_LABELS_PT_BR,
   RELATIONSHIP_OPTIONS_PT_BR,
   type AuditLogRecord,
   type BabyRecord,
@@ -29,7 +27,6 @@ import {
   type FamilyPermissions,
   type FamilyRecord,
   type FamilyRole,
-  type FeedingUnit,
   type MemberBabyAccessRecord,
   type NotificationPreferencesRecord,
   type NotificationRecord,
@@ -44,24 +41,24 @@ import {
   updateProfileSchema,
 } from "@babycare/validation";
 import {
-  aggregateFeedingByUnit,
   formatDateTimeBR,
-  formatDurationPtBr,
   formatTimeBR,
+  getInitials,
   getLocalDateKey,
-  sumCompletedSleepSeconds,
 } from "@babycare/domain";
 import { ORDERED_CATEGORY_TYPES } from "@/design-system/tokens";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
 import { NotificationsDrawer } from "@/components/NotificationsDrawer";
 import { QuickEventSheet } from "@/components/QuickEventSheet";
+import { ReportsSection } from "@/components/ReportsSection";
+import { ShiftHandoffCard } from "@/components/ShiftHandoffCard";
 import {
   ActivitySelectorModal,
   AppShell,
   EmptyState,
+  FORM_INPUT_CLASS,
   FamilyHeader,
-  SummaryCard,
   type PrimaryNavTab,
 } from "@/components/ui";
 import { useFamilyRealtime } from "@/hooks/useFamilyRealtime";
@@ -253,7 +250,7 @@ export function FamilyWorkspace({
   );
 
   const [familySubTab, setFamilySubTab] = useState<
-    "babies" | "members" | "audit" | "profile"
+    "babies" | "members" | "handoff" | "audit" | "profile"
   >(selectedBaby ? "members" : activeMembership ? "babies" : "members");
 
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
@@ -661,35 +658,6 @@ export function FamilyWorkspace({
   const reportTodayEvents = timelineEvents.filter(
     (e) => getLocalDateKey(e.occurred_at, displayTimezone) === todayKey,
   );
-  const reportCompletedSleeps = reportTodayEvents.filter(
-    (e) => e.event_type === "sleep" && e.ended_at !== null,
-  );
-  const reportSleepSec = sumCompletedSleepSeconds(
-    reportCompletedSleeps.map((s) => ({
-      startedAt: s.occurred_at,
-      endedAt: s.ended_at,
-    })),
-  );
-  const reportFeedings = reportTodayEvents.filter(
-    (e) => e.event_type === "feeding",
-  );
-  const reportFeedingTotals = aggregateFeedingByUnit(
-    reportFeedings.map((f) => ({
-      amount: f.feeding?.amount,
-      unit: f.feeding?.unit,
-    })),
-  );
-  const reportFeedingSummary = (
-    Object.entries(reportFeedingTotals) as Array<[FeedingUnit, number]>
-  )
-    .map(([unit, val]) => `${val} ${FEEDING_UNIT_LABELS_PT_BR[unit]}`)
-    .join(" · ");
-  const reportDiapersCount = reportTodayEvents.filter(
-    (e) => e.event_type === "diaper",
-  ).length;
-  const reportActivitiesCount = reportTodayEvents.filter(
-    (e) => e.event_type === "activity" || e.event_type === "bath",
-  ).length;
 
   const hideBottomNav = Boolean(
     registerModalOpen || quickSheetCategory || notificationsOpen,
@@ -796,89 +764,17 @@ export function FamilyWorkspace({
           />
         ))}
 
-      {/* 4. RELATÓRIOS (Indicadores reais conectados ao Supabase) */}
+      {/* 4. RELATÓRIOS — Tela 17 (Hoje / Semana / Mês com gráficos SVG acessíveis) */}
       {activeNav === "reports" &&
         activeMembership &&
         (selectedBaby ? (
-          <section className="space-y-5">
-            <div className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h1 className="text-xl font-extrabold tracking-tight text-[#172554]">
-                    Relatórios · {selectedBaby.nickname || selectedBaby.name}
-                  </h1>
-                  <p className="mt-0.5 text-xs text-[#64748B]">
-                    Indicadores reais de hoje calculados diretamente dos
-                    registros salvos (sem interpretação clínica).
-                  </p>
-                </div>
-                <span className="rounded-full bg-[#F3EEFF] px-3 py-1 text-[11px] font-bold text-[#6D28D9]">
-                  Hoje ({reportTodayEvents.length} registros)
-                </span>
-              </div>
-
-              {reportTodayEvents.length === 0 ? (
-                <div className="mt-4">
-                  <EmptyState
-                    title="Sem registros para consolidar hoje"
-                    description="Os indicadores aparecem automaticamente conforme sono, alimentação, fraldas e atividades são registrados."
-                    actionLabel={
-                      canRegisterEvents ? "Registrar atividade" : undefined
-                    }
-                    onAction={
-                      canRegisterEvents
-                        ? () => setRegisterModalOpen(true)
-                        : undefined
-                    }
-                  />
-                </div>
-              ) : (
-                <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <SummaryCard
-                    tone="sleep"
-                    icon={<Moon aria-hidden="true" className="h-5 w-5" />}
-                    label="Sono concluído"
-                    value={
-                      reportCompletedSleeps.length > 0
-                        ? formatDurationPtBr(reportSleepSec)
-                        : "0min"
-                    }
-                    helper={`${reportCompletedSleeps.length} período(s) concluído(s)`}
-                  />
-                  <SummaryCard
-                    tone="feeding"
-                    icon={<Milk aria-hidden="true" className="h-5 w-5" />}
-                    label="Alimentação"
-                    value={`${reportFeedings.length} reg.`}
-                    helper={
-                      reportFeedingSummary || "Sem volume numérico informado"
-                    }
-                  />
-                  <SummaryCard
-                    tone="diaper"
-                    icon={<Droplets aria-hidden="true" className="h-5 w-5" />}
-                    label="Fraldas"
-                    value={`${reportDiapersCount} troca(s)`}
-                    helper="Trocas registradas hoje"
-                  />
-                  <SummaryCard
-                    tone="activity"
-                    icon={<Sparkles aria-hidden="true" className="h-5 w-5" />}
-                    label="Banho e atividades"
-                    value={`${reportActivitiesCount} reg.`}
-                    helper="Banhos e passeios no dia"
-                  />
-                </dl>
-              )}
-            </div>
-
-            <div className="rounded-[20px] border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3.5 text-xs text-[#64748B]">
-              <strong className="text-[#172554]">Próxima evolução (Fase G):</strong>{" "}
-              visões semanais e mensais com gráficos comparativos descritivos.
-              Os números exibidos acima são 100% reais e nunca misturam unidades
-              incompatíveis (ml, g, oz, porções).
-            </div>
-          </section>
+          <ReportsSection
+            babyName={selectedBaby.nickname || selectedBaby.name}
+            timeZone={displayTimezone}
+            events={timelineEvents}
+            canRegisterEvents={canRegisterEvents}
+            onOpenRegister={() => setRegisterModalOpen(true)}
+          />
         ) : (
           <EmptyState
             title="Selecione ou cadastre um bebê"
@@ -891,7 +787,7 @@ export function FamilyWorkspace({
           />
         ))}
 
-      {/* 5. MAIS — Central de funcionalidades reais (Bebês, Família, Auditoria, Notificações, Perfil e LGPD) */}
+      {/* 5. MAIS — Tela 19 (Central de funcionalidades reais conectadas ao Supabase) */}
       {activeNav === "more" && (
         <div className="space-y-5">
           <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
@@ -901,7 +797,8 @@ export function FamilyWorkspace({
                   Mais e Configurações
                 </h1>
                 <p className="text-xs text-[#64748B]">
-                  Gerencie bebês, participantes, notificações e privacidade LGPD.
+                  Bebês, família, fotos privadas, passagem de turno, notificações
+                  e LGPD.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -944,8 +841,8 @@ export function FamilyWorkspace({
               </div>
             </div>
 
-            {/* Sub-abas da central Mais (somente funcionalidades reais conectadas ao Supabase) */}
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {/* Sub-abas da central Mais (somente funcionalidades reais liberadas) */}
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {activeMembership && (
                 <button
                   type="button"
@@ -973,6 +870,21 @@ export function FamilyWorkspace({
                 <Users aria-hidden="true" className="h-4 w-4" />
                 <span>Família</span>
               </button>
+
+              {activeMembership && selectedBaby && (
+                <button
+                  type="button"
+                  onClick={() => setFamilySubTab("handoff")}
+                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                    familySubTab === "handoff"
+                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                      : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                  }`}
+                >
+                  <ClipboardList aria-hidden="true" className="h-4 w-4" />
+                  <span>Passagem de turno</span>
+                </button>
+              )}
 
               {isAdmin && (
                 <button
@@ -1004,6 +916,18 @@ export function FamilyWorkspace({
             </div>
           </section>
 
+          {/* Tela 24 — Passagem de turno dentro de Mais */}
+          {familySubTab === "handoff" && activeMembership && selectedBaby && (
+            <ShiftHandoffCard
+              babyName={selectedBaby.name}
+              dateKey={todayKey}
+              timeZone={displayTimezone}
+              events={timelineEvents}
+              defaultExpanded={true}
+              onFeedback={handleFeedback}
+            />
+          )}
+
           {/* Bebês dentro de Mais */}
           {familySubTab === "babies" && activeMembership && (
             <BabiesSection
@@ -1023,11 +947,11 @@ export function FamilyWorkspace({
 
             {/* Criar nova família */}
             {familySubTab === "members" && showNewFamilyForm && (
-              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
-                <h2 className="text-base font-extrabold text-[#1c2731]">
+              <section className="rounded-[24px] border border-[#DDD6FE] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)] sm:p-6">
+                <h2 className="text-base font-extrabold text-[#172554]">
                   Criar nova família
                 </h2>
-                <p className="mt-1 text-xs text-[#5a6772]">
+                <p className="mt-1 text-xs text-[#64748B]">
                   Cada família possui ambiente isolado com RLS. Você entra
                   automaticamente como Pai/Mãe Administrador.
                 </p>
@@ -1038,7 +962,7 @@ export function FamilyWorkspace({
                   <div>
                     <label
                       htmlFor="newFamilyName"
-                      className="block text-xs font-semibold text-[#1c2731]"
+                      className="block text-xs font-bold text-[#172554]"
                     >
                       Nome da família
                     </label>
@@ -1049,13 +973,13 @@ export function FamilyWorkspace({
                       value={newFamilyName}
                       onChange={(e) => setNewFamilyName(e.target.value)}
                       placeholder="Ex.: Família Silva"
-                      className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="newFamilyTz"
-                      className="block text-xs font-semibold text-[#1c2731]"
+                      className="block text-xs font-bold text-[#172554]"
                     >
                       Fuso horário da família
                     </label>
@@ -1063,7 +987,7 @@ export function FamilyWorkspace({
                       id="newFamilyTz"
                       value={newFamilyTz}
                       onChange={(e) => setNewFamilyTz(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                     >
                       {BRAZILIAN_TIMEZONES.map((tz) => (
                         <option key={tz.value} value={tz.value}>
@@ -1076,7 +1000,7 @@ export function FamilyWorkspace({
                     <button
                       type="submit"
                       disabled={creatingFamily}
-                      className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                      className="min-h-11 cursor-pointer rounded-2xl bg-[#7C3AED] px-5 py-2.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9] disabled:opacity-60"
                     >
                       {creatingFamily ? "Criando..." : "Criar família"}
                     </button>
@@ -1085,16 +1009,23 @@ export function FamilyWorkspace({
               </section>
             )}
 
-            {/* Participantes e Convites */}
+            {/* Tela 18 — Participantes, Permissões e Convites */}
             {familySubTab === "members" && activeMembership && (
               <>
-                <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
-                  <h2 className="text-base font-extrabold text-[#1c2731]">
-                    Participantes — {activeMembership.family.name}
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#5a6772]">
-                    Fuso da família: {activeMembership.family.default_timezone}
-                  </p>
+                <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)] sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-extrabold text-[#172554]">
+                        Participantes — {activeMembership.family.name}
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#64748B]">
+                        Fuso da família: {activeMembership.family.default_timezone}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-[#F3EEFF] px-3 py-1 text-[11px] font-bold text-[#6D28D9]">
+                      {members.filter((m) => m.status === "active").length} ativo(s)
+                    </span>
+                  </div>
 
                   <ul className="mt-4 space-y-3">
                     {members.map((member) => {
@@ -1105,52 +1036,63 @@ export function FamilyWorkspace({
                       const authorizedBabyIds = memberBabyAccess
                         .filter((row) => row.family_member_id === member.id)
                         .map((row) => row.baby_id);
+                      const displayName =
+                        member.profile?.full_name || "Participante sem nome";
 
                       return (
                         <li
                           key={member.id}
-                          className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-4"
+                          className="rounded-[20px] border border-[#E2E8F0] bg-[#FAF8FF]/70 p-4"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-bold text-[#1c2731]">
-                                  {member.profile?.full_name ||
-                                    "Participante sem nome"}
-                                  {isSelf ? " (Você)" : ""}
-                                </span>
-                                {member.relationship_label && (
-                                  <span className="rounded-full bg-[#e6f2f1] px-2.5 py-0.5 text-xs font-bold text-[#2e6f6d]">
-                                    {member.relationship_label}
+                            <div className="flex min-w-0 items-start gap-3">
+                              <span
+                                aria-hidden="true"
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-white bg-[#EDE9FE] text-xs font-extrabold text-[#7C3AED] shadow-2xs"
+                              >
+                                {getInitials(displayName)}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-sm font-extrabold text-[#172554]">
+                                    {displayName}
+                                    {isSelf ? " (Você)" : ""}
                                   </span>
-                                )}
-                                <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-[#5a6772] ring-1 ring-[#e9e2d8]">
-                                  {FAMILY_ROLE_LABELS_PT_BR[member.role]}
-                                </span>
-                                <span
-                                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                    member.status === "active"
-                                      ? "bg-emerald-100 text-emerald-800"
-                                      : "bg-slate-200 text-slate-700"
-                                  }`}
-                                >
-                                  {member.status === "active"
-                                    ? "Ativo"
-                                    : "Revogado"}
-                                </span>
+                                  {member.relationship_label && (
+                                    <span className="rounded-full bg-[#F3EEFF] px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
+                                      {member.relationship_label}
+                                    </span>
+                                  )}
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#64748B] ring-1 ring-[#E2E8F0]">
+                                    {FAMILY_ROLE_LABELS_PT_BR[member.role]}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                      member.status === "active"
+                                        ? "bg-[#ECFDF5] text-[#059669]"
+                                        : "bg-slate-200 text-slate-700"
+                                    }`}
+                                  >
+                                    {member.status === "active"
+                                      ? "Ativo"
+                                      : "Revogado"}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs text-[#64748B]">
+                                  Entrou em{" "}
+                                  <span className="tabular-nums">
+                                    {formatDateTimeBR(
+                                      member.joined_at,
+                                      displayTimezone,
+                                    )}
+                                  </span>
+                                  {member.role !== "admin"
+                                    ? member.all_babies_access
+                                      ? " · Todos os bebês"
+                                      : ` · Restrito a ${authorizedBabyIds.length} bebê(s)`
+                                    : ""}
+                                </p>
                               </div>
-                              <p className="mt-1 text-xs text-[#5a6772]">
-                                Entrou em{" "}
-                                {formatDateTimeBR(
-                                  member.joined_at,
-                                  displayTimezone,
-                                )}
-                                {member.role !== "admin"
-                                  ? member.all_babies_access
-                                    ? " · Todos os bebês"
-                                    : ` · Restrito a ${authorizedBabyIds.length} bebê(s)`
-                                  : ""}
-                              </p>
                             </div>
 
                             {isAdmin && member.status === "active" && (
@@ -1162,7 +1104,7 @@ export function FamilyWorkspace({
                                       ? setEditingMemberId(null)
                                       : startEditMember(member)
                                   }
-                                  className="cursor-pointer rounded-xl border border-[#dcd4c8] bg-white px-3 py-1.5 text-xs font-semibold text-[#1c2731] hover:bg-slate-50"
+                                  className="min-h-10 cursor-pointer rounded-xl border border-[#DDD6FE] bg-white px-3.5 py-1.5 text-xs font-bold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
                                 >
                                   {isEditing
                                     ? "Cancelar"
@@ -1179,7 +1121,7 @@ export function FamilyWorkspace({
                                         isConfirmingRevoke ? null : member.id,
                                       );
                                     }}
-                                    className="cursor-pointer rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                    className="min-h-10 cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-50"
                                   >
                                     Revogar acesso
                                   </button>
@@ -1189,10 +1131,10 @@ export function FamilyWorkspace({
                           </div>
 
                           {isEditing && (
-                            <div className="mt-4 space-y-4 rounded-2xl border border-[#dcd4c8] bg-white p-4">
+                            <div className="mt-4 space-y-4 rounded-[20px] border border-[#DDD6FE] bg-white p-4">
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                  <label className="block text-xs font-semibold text-[#1c2731]">
+                                  <label className="block text-xs font-bold text-[#172554]">
                                     Vínculo exibido na linha do tempo
                                   </label>
                                   <select
@@ -1200,7 +1142,7 @@ export function FamilyWorkspace({
                                     onChange={(e) =>
                                       setEditRelationship(e.target.value)
                                     }
-                                    className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2 text-sm"
+                                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                                   >
                                     <option value="">Não especificado</option>
                                     {RELATIONSHIP_OPTIONS_PT_BR.map((rel) => (
@@ -1213,7 +1155,7 @@ export function FamilyWorkspace({
 
                                 {!isSelf && (
                                   <div>
-                                    <label className="block text-xs font-semibold text-[#1c2731]">
+                                    <label className="block text-xs font-bold text-[#172554]">
                                       Nível de acesso
                                     </label>
                                     <select
@@ -1226,7 +1168,7 @@ export function FamilyWorkspace({
                                           ...DEFAULT_ROLE_PERMISSIONS[nextRole],
                                         });
                                       }}
-                                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] px-3 py-2 text-sm"
+                                      className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                                     >
                                       <option value="caregiver">
                                         {FAMILY_ROLE_LABELS_PT_BR.caregiver}
@@ -1245,11 +1187,11 @@ export function FamilyWorkspace({
                               {!isSelf &&
                                 editRole !== "admin" &&
                                 activeBabies.length > 0 && (
-                                  <fieldset className="space-y-2 rounded-xl border border-[#e9e2d8] bg-[#faf7f2] p-3">
-                                    <legend className="px-1 text-xs font-semibold text-[#1c2731]">
+                                  <fieldset className="space-y-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                                    <legend className="px-1 text-xs font-bold text-[#172554]">
                                       Bebês autorizados
                                     </legend>
-                                    <label className="flex items-center gap-2 text-xs font-medium text-[#1c2731]">
+                                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#172554]">
                                       <input
                                         type="checkbox"
                                         checked={editAllBabiesAccess}
@@ -1258,6 +1200,7 @@ export function FamilyWorkspace({
                                             e.target.checked,
                                           )
                                         }
+                                        className="h-4 w-4 accent-[#7C3AED]"
                                       />
                                       Permitir acesso a todos os bebês
                                     </label>
@@ -1266,7 +1209,7 @@ export function FamilyWorkspace({
                                         {activeBabies.map((b) => (
                                           <label
                                             key={b.id}
-                                            className="flex items-center gap-2 text-xs text-[#1c2731]"
+                                            className="flex cursor-pointer items-center gap-2 text-xs text-[#172554]"
                                           >
                                             <input
                                               type="checkbox"
@@ -1282,6 +1225,7 @@ export function FamilyWorkspace({
                                                       ),
                                                 )
                                               }
+                                              className="h-4 w-4 accent-[#7C3AED]"
                                             />
                                             {b.nickname
                                               ? `${b.name} (${b.nickname})`
@@ -1295,13 +1239,13 @@ export function FamilyWorkspace({
 
                               {!isSelf && (
                                 <fieldset className="space-y-2">
-                                  <legend className="text-xs font-semibold text-[#1c2731]">
+                                  <legend className="text-xs font-bold text-[#172554]">
                                     Permissões detalhadas
                                   </legend>
                                   {PERMISSION_LABELS.map((perm) => (
                                     <label
                                       key={perm.key}
-                                      className="flex items-center gap-2 text-xs text-[#1c2731]"
+                                      className="flex cursor-pointer items-center gap-2 text-xs text-[#172554]"
                                     >
                                       <input
                                         type="checkbox"
@@ -1313,6 +1257,7 @@ export function FamilyWorkspace({
                                             [perm.key]: e.target.checked,
                                           }))
                                         }
+                                        className="h-4 w-4 accent-[#7C3AED]"
                                       />
                                       {perm.label}
                                     </label>
@@ -1326,16 +1271,16 @@ export function FamilyWorkspace({
                                 onClick={() =>
                                   handleSaveMemberAccess(member.id)
                                 }
-                                className="cursor-pointer rounded-xl bg-[#2e6f6d] px-4 py-2 text-xs font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                                className="min-h-10 cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#6D28D9] disabled:opacity-60"
                               >
-                                {savingMember ? "Salvando..." : "Salvar"}
+                                {savingMember ? "Salvando..." : "Salvar alterações"}
                               </button>
                             </div>
                           )}
 
                           {isConfirmingRevoke && (
                             <div className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900">
-                              <p className="font-semibold">
+                              <p className="font-extrabold">
                                 Confirmar revogação de acesso?
                               </p>
                               <p className="mt-1">
@@ -1350,7 +1295,7 @@ export function FamilyWorkspace({
                                   onClick={() =>
                                     handleConfirmRevokeMember(member.id)
                                   }
-                                  className="cursor-pointer rounded-xl bg-red-700 px-3 py-1.5 font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                                  className="min-h-10 cursor-pointer rounded-xl bg-red-700 px-3.5 py-1.5 font-bold text-white hover:bg-red-800 disabled:opacity-60"
                                 >
                                   {busyActionId === member.id
                                     ? "Revogando..."
@@ -1359,7 +1304,7 @@ export function FamilyWorkspace({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmRevokeMemberId(null)}
-                                  className="cursor-pointer rounded-xl border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-900"
+                                  className="min-h-10 cursor-pointer rounded-xl border border-red-300 bg-white px-3.5 py-1.5 font-bold text-red-900"
                                 >
                                   Cancelar
                                 </button>
@@ -1374,11 +1319,11 @@ export function FamilyWorkspace({
 
                 {/* Convites (admin) */}
                 {isAdmin && (
-                  <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
-                    <h2 className="text-base font-extrabold text-[#1c2731]">
+                  <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)] sm:p-6">
+                    <h2 className="text-base font-extrabold text-[#172554]">
                       Convidar babá ou responsável
                     </h2>
-                    <p className="mt-1 text-xs text-[#5a6772]">
+                    <p className="mt-1 text-xs text-[#64748B]">
                       O link gerado é individual, tem validade e só pode ser
                       aceito pelo e-mail convidado.
                     </p>
@@ -1391,7 +1336,7 @@ export function FamilyWorkspace({
                         <div>
                           <label
                             htmlFor="inviteEmail"
-                            className="block text-xs font-semibold text-[#1c2731]"
+                            className="block text-xs font-bold text-[#172554]"
                           >
                             E-mail do convidado
                           </label>
@@ -1402,13 +1347,13 @@ export function FamilyWorkspace({
                             value={inviteEmail}
                             onChange={(e) => setInviteEmail(e.target.value)}
                             placeholder="baba@exemplo.com"
-                            className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                            className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                           />
                         </div>
                         <div>
                           <label
                             htmlFor="inviteRole"
-                            className="block text-xs font-semibold text-[#1c2731]"
+                            className="block text-xs font-bold text-[#172554]"
                           >
                             Papel
                           </label>
@@ -1420,7 +1365,7 @@ export function FamilyWorkspace({
                                 e.target.value as FamilyRole,
                               )
                             }
-                            className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm"
+                            className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                           >
                             <option value="caregiver">
                               {FAMILY_ROLE_LABELS_PT_BR.caregiver}
@@ -1436,7 +1381,7 @@ export function FamilyWorkspace({
                         <div>
                           <label
                             htmlFor="inviteHours"
-                            className="block text-xs font-semibold text-[#1c2731]"
+                            className="block text-xs font-bold text-[#172554]"
                           >
                             Validade
                           </label>
@@ -1446,7 +1391,7 @@ export function FamilyWorkspace({
                             onChange={(e) =>
                               setInviteHours(Number(e.target.value))
                             }
-                            className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm"
+                            className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                           >
                             <option value={24}>24 horas</option>
                             <option value={72}>3 dias (72h)</option>
@@ -1455,15 +1400,15 @@ export function FamilyWorkspace({
                         </div>
                       </div>
 
-                      <fieldset className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-4">
-                        <legend className="px-1 text-xs font-semibold text-[#1c2731]">
+                      <fieldset className="rounded-[20px] border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                        <legend className="px-1 text-xs font-bold text-[#172554]">
                           Permissões iniciais do convite
                         </legend>
                         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                           {PERMISSION_LABELS.map((perm) => (
                             <label
                               key={perm.key}
-                              className="flex items-center gap-2 text-xs text-[#1c2731]"
+                              className="flex cursor-pointer items-center gap-2 text-xs text-[#172554]"
                             >
                               <input
                                 type="checkbox"
@@ -1475,6 +1420,7 @@ export function FamilyWorkspace({
                                     [perm.key]: e.target.checked,
                                   }))
                                 }
+                                className="h-4 w-4 accent-[#7C3AED]"
                               />
                               {perm.label}
                             </label>
@@ -1485,7 +1431,7 @@ export function FamilyWorkspace({
                       <button
                         type="submit"
                         disabled={creatingInvite}
-                        className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#235957] disabled:opacity-60"
+                        className="min-h-11 cursor-pointer rounded-2xl bg-[#7C3AED] px-5 py-2.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9] disabled:opacity-60"
                       >
                         {creatingInvite
                           ? "Gerando link..."
@@ -1494,8 +1440,8 @@ export function FamilyWorkspace({
                     </form>
 
                     {generatedInviteUrl && (
-                      <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                        <p className="text-xs font-bold text-emerald-900">
+                      <div className="mt-4 rounded-[20px] border border-emerald-200 bg-[#ECFDF5] p-4">
+                        <p className="text-xs font-extrabold text-emerald-900">
                           Link de convite gerado (exibido uma única vez):
                         </p>
                         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -1504,12 +1450,12 @@ export function FamilyWorkspace({
                             readOnly
                             value={generatedInviteUrl}
                             aria-label="Link de convite gerado"
-                            className="flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 font-mono text-xs"
+                            className="flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 font-mono text-xs text-[#172554]"
                           />
                           <button
                             type="button"
                             onClick={handleCopyInviteLink}
-                            className="cursor-pointer rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                            className="min-h-10 cursor-pointer rounded-xl bg-emerald-700 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
                           >
                             {copiedLink ? "Copiado!" : "Copiar link"}
                           </button>
@@ -1524,27 +1470,29 @@ export function FamilyWorkspace({
                           return (
                             <li
                               key={inv.id}
-                              className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] p-3.5 text-xs"
+                              className="rounded-[20px] border border-[#E2E8F0] bg-[#FAF8FF]/60 p-3.5 text-xs"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                  <p className="font-bold text-[#1c2731]">
+                                  <p className="font-extrabold text-[#172554]">
                                     {inv.invited_email} ·{" "}
-                                    <span className="text-[#2e6f6d]">
+                                    <span className="text-[#7C3AED]">
                                       {FAMILY_ROLE_LABELS_PT_BR[inv.role]}
                                     </span>
                                   </p>
-                                  <p className="mt-0.5 text-[#5a6772]">
+                                  <p className="mt-0.5 text-[#64748B]">
                                     Status:{" "}
-                                    <strong>
+                                    <strong className="text-[#172554]">
                                       {INVITATION_STATUS_LABELS[inv.status] ??
                                         inv.status}
                                     </strong>{" "}
                                     · Validade:{" "}
-                                    {formatDateTimeBR(
-                                      inv.expires_at,
-                                      displayTimezone,
-                                    )}
+                                    <span className="tabular-nums">
+                                      {formatDateTimeBR(
+                                        inv.expires_at,
+                                        displayTimezone,
+                                      )}
+                                    </span>
                                   </p>
                                 </div>
                                 {inv.status === "pending" && (
@@ -1555,15 +1503,15 @@ export function FamilyWorkspace({
                                         isConfirming ? null : inv.id,
                                       )
                                     }
-                                    className="cursor-pointer rounded-xl border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50"
+                                    className="min-h-9 cursor-pointer rounded-xl border border-red-200 bg-white px-3 py-1.5 font-bold text-red-700 hover:bg-red-50"
                                   >
                                     Revogar convite
                                   </button>
                                 )}
                               </div>
                               {isConfirming && (
-                                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#e9e2d8] pt-2.5">
-                                  <span className="text-red-800">
+                                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-2.5">
+                                  <span className="font-semibold text-red-800">
                                     Invalidar este convite?
                                   </span>
                                   <button
@@ -1572,7 +1520,7 @@ export function FamilyWorkspace({
                                     onClick={() =>
                                       handleConfirmRevokeInvite(inv.id)
                                     }
-                                    className="cursor-pointer rounded-lg bg-red-700 px-3 py-1 font-semibold text-white"
+                                    className="min-h-9 cursor-pointer rounded-xl bg-red-700 px-3 py-1 font-bold text-white"
                                   >
                                     Confirmar
                                   </button>
@@ -1581,7 +1529,7 @@ export function FamilyWorkspace({
                                     onClick={() =>
                                       setConfirmRevokeInviteId(null)
                                     }
-                                    className="cursor-pointer rounded-lg border border-[#dcd4c8] bg-white px-3 py-1 font-semibold"
+                                    className="min-h-9 cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-3 py-1 font-bold text-[#172554]"
                                   >
                                     Cancelar
                                   </button>
@@ -1599,15 +1547,22 @@ export function FamilyWorkspace({
 
             {/* Auditoria (admin) */}
             {familySubTab === "audit" && isAdmin && activeMembership && (
-              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
-                <h2 className="text-base font-extrabold text-[#1c2731]">
-                  Trilha de auditoria — {activeMembership.family.name}
-                </h2>
-                <p className="mt-1 text-xs text-[#5a6772]">
-                  Registros imutáveis gravados automaticamente no PostgreSQL.
-                </p>
+              <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)] sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#172554]">
+                      Trilha de auditoria — {activeMembership.family.name}
+                    </h2>
+                    <p className="mt-1 text-xs text-[#64748B]">
+                      Registros imutáveis gravados automaticamente no PostgreSQL.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#F3EEFF] px-3 py-1 text-[11px] font-bold text-[#6D28D9]">
+                    {auditLogs.length} evento(s)
+                  </span>
+                </div>
                 {auditLogs.length === 0 ? (
-                  <p className="mt-4 text-sm text-[#5a6772]">
+                  <p className="mt-4 text-sm text-[#64748B]">
                     Nenhum evento de auditoria registrado ainda.
                   </p>
                 ) : (
@@ -1615,21 +1570,21 @@ export function FamilyWorkspace({
                     {auditLogs.map((log) => (
                       <li
                         key={log.id}
-                        className="rounded-2xl border border-[#e9e2d8] bg-[#faf7f2] px-4 py-3 text-xs"
+                        className="rounded-[18px] border border-[#E2E8F0] bg-[#FAF8FF]/70 px-4 py-3 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-[#1c2731]">
+                          <span className="font-extrabold text-[#172554]">
                             {AUDIT_ACTION_LABELS[log.action] ?? log.action} ·{" "}
-                            <code className="rounded bg-white px-1.5 py-0.5 text-[11px]">
+                            <code className="rounded-lg bg-white px-2 py-0.5 text-[11px] font-bold text-[#7C3AED] ring-1 ring-[#DDD6FE]">
                               {log.entity_type}
                             </code>
                           </span>
-                          <span className="text-[#5a6772]">
+                          <span className="font-medium text-[#64748B] tabular-nums">
                             {formatDateTimeBR(log.created_at, displayTimezone)}
                           </span>
                         </div>
                         {log.changed_fields.length > 0 && (
-                          <p className="mt-1 text-[#5a6772]">
+                          <p className="mt-1 text-[#64748B]">
                             Campos alterados: {log.changed_fields.join(", ")}
                           </p>
                         )}
@@ -1640,138 +1595,164 @@ export function FamilyWorkspace({
               </section>
             )}
 
-            {/* Meu perfil e Privacidade LGPD */}
+            {/* Tela 26 — Meu perfil, Fuso horário e Privacidade LGPD */}
             {familySubTab === "profile" && (
               <>
-              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
-                <h2 className="text-base font-extrabold text-[#1c2731]">
-                  Meu perfil
-                </h2>
-                <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
-                  <div>
-                    <label
-                      htmlFor="profileEmail"
-                      className="block text-xs font-semibold text-[#1c2731]"
-                    >
-                      E-mail da conta
-                    </label>
-                    <input
-                      id="profileEmail"
-                      type="email"
-                      disabled
-                      value={userEmail}
-                      className="mt-1 w-full rounded-xl border border-[#e9e2d8] bg-[#faf7f2] px-3.5 py-2.5 text-sm text-[#5a6772]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)] sm:p-6">
+                  <h2 className="text-base font-extrabold text-[#172554]">
+                    Meu perfil e preferências
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#64748B]">
+                    Seu nome aparece na linha do tempo sempre que você salva um
+                    registro.
+                  </p>
+                  <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
                     <div>
                       <label
-                        htmlFor="profileFullName"
-                        className="block text-xs font-semibold text-[#1c2731]"
+                        htmlFor="profileEmail"
+                        className="block text-xs font-bold text-[#172554]"
                       >
-                        Nome exibido nos registros
+                        E-mail da conta
                       </label>
                       <input
-                        id="profileFullName"
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
+                        id="profileEmail"
+                        type="email"
+                        disabled
+                        value={userEmail}
+                        className="mt-1.5 w-full rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#64748B]"
                       />
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="profileFullName"
+                          className="block text-xs font-bold text-[#172554]"
+                        >
+                          Nome exibido nos registros
+                        </label>
+                        <input
+                          id="profileFullName"
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="profilePhone"
+                          className="block text-xs font-bold text-[#172554]"
+                        >
+                          Telefone (opcional)
+                        </label>
+                        <input
+                          id="profilePhone"
+                          type="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="(11) 99999-9999"
+                          className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
                     </div>
                     <div>
                       <label
-                        htmlFor="profilePhone"
-                        className="block text-xs font-semibold text-[#1c2731]"
+                        htmlFor="profileTz"
+                        className="block text-xs font-bold text-[#172554]"
                       >
-                        Telefone (opcional)
+                        Fuso horário preferido
                       </label>
-                      <input
-                        id="profilePhone"
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="(11) 99999-9999"
-                        className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#2e6f6d]"
-                      />
+                      <select
+                        id="profileTz"
+                        value={preferredTz}
+                        onChange={(e) => setPreferredTz(e.target.value)}
+                        className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+                      >
+                        {BRAZILIAN_TIMEZONES.map((tz) => (
+                          <option key={tz.value} value={tz.value}>
+                            {tz.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="profileTz"
-                      className="block text-xs font-semibold text-[#1c2731]"
-                    >
-                      Fuso horário preferido
-                    </label>
-                    <select
-                      id="profileTz"
-                      value={preferredTz}
-                      onChange={(e) => setPreferredTz(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#dcd4c8] bg-white px-3.5 py-2.5 text-sm"
-                    >
-                      {BRAZILIAN_TIMEZONES.map((tz) => (
-                        <option key={tz.value} value={tz.value}>
-                          {tz.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={savingProfile}
-                    className="cursor-pointer rounded-2xl bg-[#2e6f6d] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#235957] disabled:opacity-60"
-                  >
-                    {savingProfile ? "Salvando..." : "Salvar perfil"}
-                  </button>
-                </form>
-              </section>
-
-              <section className="rounded-3xl border border-[#e9e2d8] bg-white p-5 shadow-2xs sm:p-6">
-                <h2 className="text-base font-extrabold text-[#1c2731]">
-                  🔒 Privacidade e proteção infantil (LGPD)
-                </h2>
-                <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#5a6772]">
-                  <li>
-                    • <strong className="text-[#1c2731]">Isolamento por família:</strong>{" "}
-                    todas as tabelas usam Row Level Security (RLS) no banco de
-                    dados; participantes revogados perdem acesso imediatamente.
-                  </li>
-                  <li>
-                    • <strong className="text-[#1c2731]">Fotos privadas sem GPS/EXIF:</strong>{" "}
-                    metadados da câmera e localização são removidos antes do envio
-                    e as fotos usam links temporários que expiram em 5 minutos.
-                  </li>
-                  <li>
-                    • <strong className="text-[#1c2731]">Limite de uso:</strong>{" "}
-                    o BabyCare registra apenas informações inseridas pelos
-                    responsáveis e nunca realiza diagnósticos ou prescrições
-                    médicas.
-                  </li>
-                </ul>
-
-                {isAdmin && activeMembership && (
-                  <div className="mt-4 border-t border-[#e9e2d8] pt-4">
-                    <p className="text-xs font-semibold text-[#1c2731]">
-                      Portabilidade de dados (Art. 18 da LGPD)
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#5a6772]">
-                      Baixe uma cópia em JSON dos bebês e registros da família{" "}
-                      <strong>{activeMembership.family.name}</strong>.
-                    </p>
                     <button
-                      type="button"
-                      disabled={exportingLgpd}
-                      onClick={handleExportFamilyData}
-                      className="mt-3 cursor-pointer rounded-xl border border-[#2e6f6d] bg-white px-4 py-2 text-xs font-bold text-[#2e6f6d] transition hover:bg-[#e6f2f1] disabled:opacity-60"
+                      type="submit"
+                      disabled={savingProfile}
+                      className="min-h-11 cursor-pointer rounded-2xl bg-[#7C3AED] px-5 py-2.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9] disabled:opacity-60"
                     >
-                      {exportingLgpd
-                        ? "Gerando exportação..."
-                        : "Exportar dados da família (JSON)"}
+                      {savingProfile ? "Salvando..." : "Salvar perfil"}
                     </button>
+                  </form>
+                </section>
+
+                <section className="rounded-[24px] border border-[#DDD6FE] bg-[#FAF8FF] p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.04)] sm:p-6">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDE9FE] text-[#7C3AED]">
+                      <Lock aria-hidden="true" className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-extrabold text-[#172554]">
+                        Privacidade e proteção infantil (LGPD)
+                      </h2>
+                      <p className="text-xs text-[#64748B]">
+                        Dados da criança protegidos por isolamento real no banco.
+                      </p>
+                    </div>
                   </div>
-                )}
-              </section>
+
+                  <ul className="mt-4 space-y-2.5 text-xs leading-relaxed text-[#475569]">
+                    <li className="rounded-2xl border border-[#E2E8F0] bg-white px-3.5 py-2.5">
+                      <strong className="text-[#172554]">
+                        Isolamento por família:
+                      </strong>{" "}
+                      todas as tabelas usam Row Level Security (RLS) no banco de
+                      dados; participantes revogados perdem acesso imediatamente.
+                    </li>
+                    <li className="rounded-2xl border border-[#E2E8F0] bg-white px-3.5 py-2.5">
+                      <strong className="text-[#172554]">
+                        Fotos privadas sem GPS/EXIF:
+                      </strong>{" "}
+                      metadados da câmera e localização são removidos antes do
+                      envio e as fotos usam links temporários que expiram em 5
+                      minutos.
+                    </li>
+                    <li className="rounded-2xl border border-[#E2E8F0] bg-white px-3.5 py-2.5">
+                      <strong className="text-[#172554]">Limite de uso:</strong>{" "}
+                      o BabyCare registra apenas informações inseridas pelos
+                      responsáveis e nunca realiza diagnósticos ou prescrições
+                      médicas.
+                    </li>
+                  </ul>
+
+                  {isAdmin && activeMembership && (
+                    <div className="mt-4 rounded-2xl border border-[#DDD6FE] bg-white p-4">
+                      <p className="text-xs font-extrabold text-[#172554]">
+                        Portabilidade de dados (Art. 18 da LGPD)
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#64748B]">
+                        Baixe uma cópia em JSON dos bebês e registros da família{" "}
+                        <strong className="text-[#172554]">
+                          {activeMembership.family.name}
+                        </strong>
+                        .
+                      </p>
+                      <button
+                        type="button"
+                        disabled={exportingLgpd}
+                        onClick={handleExportFamilyData}
+                        className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl border border-[#7C3AED] bg-white px-4 py-2 text-xs font-extrabold text-[#7C3AED] transition hover:bg-[#F3EEFF] disabled:opacity-60"
+                      >
+                        <Download aria-hidden="true" className="h-4 w-4" />
+                        <span>
+                          {exportingLgpd
+                            ? "Gerando exportação..."
+                            : "Exportar dados da família (JSON)"}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </section>
               </>
             )}
           </div>

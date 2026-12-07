@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TimelineEventRecord } from "@babycare/types";
 import {
   aggregateFeedingByUnit,
+  buildPeriodReportSummary,
   buildPrivateBabyAvatarPath,
   buildPrivateEventPhotoPath,
   buildShiftHandoffSummary,
@@ -246,5 +247,160 @@ describe("@babycare/domain", () => {
     expect(formatRelativeElapsedPtBr("2026-12-04T12:00:00Z", ref)).toBe(
       "há 3 dias",
     );
+  });
+
+  it("consolida relatórios de Hoje, Semana e Mês sem incluir sono aberto e sem misturar unidades", () => {
+    const ref = new Date("2026-12-07T18:00:00Z"); // 15:00 em São Paulo (07/12)
+    const sampleEvents: TimelineEventRecord[] = [
+      // Hoje (07/12) — sono concluído 1h30
+      {
+        id: "r1",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "sleep",
+        occurred_at: "2026-12-07T14:00:00Z",
+        ended_at: "2026-12-07T15:30:00Z",
+        created_at: "2026-12-07T14:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        subtype: null,
+        notes: null,
+        sleep: {
+          started_at: "2026-12-07T14:00:00Z",
+          ended_at: "2026-12-07T15:30:00Z",
+          sleep_type: "nap",
+          location: "Berço",
+          duration_seconds: 5400,
+        },
+      },
+      // Hoje (07/12) — sono em andamento (NÃO entra no total concluído)
+      {
+        id: "r2",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "sleep",
+        occurred_at: "2026-12-07T17:00:00Z",
+        ended_at: null,
+        created_at: "2026-12-07T17:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        subtype: null,
+        notes: null,
+        sleep: {
+          started_at: "2026-12-07T17:00:00Z",
+          ended_at: null,
+          sleep_type: "nap",
+          location: null,
+          duration_seconds: null,
+        },
+      },
+      // 3 dias atrás (04/12) — sono noturno 2h30 + alimentação 150 ml
+      {
+        id: "r3",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "sleep",
+        occurred_at: "2026-12-04T15:00:00Z",
+        ended_at: "2026-12-04T17:30:00Z",
+        created_at: "2026-12-04T15:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        subtype: null,
+        notes: null,
+        sleep: {
+          started_at: "2026-12-04T15:00:00Z",
+          ended_at: "2026-12-04T17:30:00Z",
+          sleep_type: "night",
+          location: null,
+          duration_seconds: 9000,
+        },
+      },
+      {
+        id: "r4",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "feeding",
+        occurred_at: "2026-12-04T18:00:00Z",
+        ended_at: null,
+        created_at: "2026-12-04T18:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        subtype: null,
+        notes: null,
+        feeding: {
+          feeding_type: "bottle_formula",
+          amount: 150,
+          unit: "ml",
+          breast_side: null,
+          left_duration_sec: null,
+          right_duration_sec: null,
+          acceptance: "good",
+          food_description: null,
+        },
+      },
+      // 15 dias atrás (22/11) — alimentação em gramas (só aparece no mês)
+      {
+        id: "r5",
+        family_id: "f1",
+        baby_id: "b1",
+        event_type: "feeding",
+        occurred_at: "2026-11-22T15:00:00Z",
+        ended_at: null,
+        created_at: "2026-11-22T15:00:00Z",
+        created_by: "u1",
+        author_name: "Ana",
+        author_relationship: "Babá",
+        subtype: null,
+        notes: null,
+        feeding: {
+          feeding_type: "baby_food",
+          amount: 100,
+          unit: "g",
+          breast_side: null,
+          left_duration_sec: null,
+          right_duration_sec: null,
+          acceptance: "good",
+          food_description: null,
+        },
+      },
+    ];
+
+    const today = buildPeriodReportSummary({
+      events: sampleEvents,
+      period: "today",
+      timeZone: "America/Sao_Paulo",
+      referenceDate: ref,
+    });
+    expect(today.completedSleepCount).toBe(1);
+    expect(today.completedSleepLabel).toBe("1h 30min");
+    expect(today.dailyBuckets).toHaveLength(1);
+
+    const week = buildPeriodReportSummary({
+      events: sampleEvents,
+      period: "week",
+      timeZone: "America/Sao_Paulo",
+      referenceDate: ref,
+    });
+    expect(week.completedSleepCount).toBe(2);
+    expect(week.napCount).toBe(1);
+    expect(week.nightSleepCount).toBe(1);
+    expect(week.completedSleepLabel).toBe("4h");
+    expect(week.averageSleepLabel).toBe("2h");
+    expect(week.feedingTotalsByUnit).toEqual({ ml: 150 });
+    expect(week.dailyBuckets).toHaveLength(7);
+
+    const month = buildPeriodReportSummary({
+      events: sampleEvents,
+      period: "month",
+      timeZone: "America/Sao_Paulo",
+      referenceDate: ref,
+    });
+    expect(month.feedingCount).toBe(2);
+    expect(month.feedingTotalsByUnit).toEqual({ ml: 150, g: 100 });
+    expect(month.dailyBuckets).toHaveLength(30);
   });
 });
