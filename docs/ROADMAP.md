@@ -52,12 +52,18 @@
 - **Fase G (Telas 17, 18, 19, 24, 25 e 26):** Relatórios reais (`Hoje`, `Semana`, `Mês`) com gráficos SVG acessíveis e resumo textual, Família/Permissões com avatares circulares, Central Mais sem destinos vazios, Passagem de turno, Notificações e Perfil/LGPD.
 **Saída:** todas as telas do MVP no padrão Colorido Premium testadas (`34/34` testes unitários + E2E desktop/celular) e enviadas para `origin/master`.
 
-## Fase 6 / Fase H — Evolução (Pós-MVP) 🔄 Em andamento (Fase H concluída em produção)
+## Fase 6 / Fase H — Evolução (Pós-MVP) 🔄 Em andamento
 - **Fase H — Etapa H1 (`0012`) ✅ Concluída (`babycare-dev` e `babycare-prod`):** Migração aditiva [`202612070012_post_mvp_care_records.sql`](../supabase/migrations/202612070012_post_mvp_care_records.sql) com as tabelas `baby_appointments`, `baby_vaccines` e `baby_growth_measurements`, RLS forçada (20 tabelas privadas validadas no teste estático), auditoria, idempotência e Realtime.
-- **Fase H — Etapa H2 (Telas 20, 21 e 22) ✅ Concluída:** Agenda de consultas (`AppointmentsSection`), Vacinas com comprovante privado e aviso não-clínico (`VaccinesSection`) e Crescimento com gráfico histórico acessível e resumo textual (`GrowthSection`), integrados na central `Mais` com `36/36` testes unitários e validação E2E desktop/celular.
+- **Fase H — Etapa H2 (Telas 20, 21 e 22) ✅ Concluída:** Agenda de consultas (`AppointmentsSection`), Vacinas com comprovante privado e aviso não-clínico (`VaccinesSection`) e Crescimento (`GrowthSection`), integrados na central `Mais` com `36/36` testes unitários e validação E2E desktop/celular.
 - **Fase H — Etapa H3 (Produção) ✅ Concluída:** Migração `0012` aplicada no `babycare-prod` e código publicado em `origin/master` / Vercel (`https://web-swart-five-81.vercel.app`).
+- **Pacote Médicos, Nascimento e Curvas Oficiais WHO 2006 por Sexo (`0013`) ✅ Concluída (`babycare-dev` e `babycare-prod`):**
+  - **Migração `0013`:** [`202612080013_doctors_birth_details_growth_who.sql`](../supabase/migrations/202612080013_doctors_birth_details_growth_who.sql) (100% aditiva; `public.doctors`, `public.baby_birth_details`, `babies.who_reference_sex`, `doctor_id` em consultas/crescimento, `measured_time`, `height_measurement_method` e `appointment_id` em crescimento; RLS forçada em 22 tabelas privadas + ajuste de `write_audit_log()` para tabelas 1:1). Aplicada e validada em `babycare-dev` e `babycare-prod`.
+  - **Médicos e Consultas:** CRUD completo com CRM + UF (27 UFs), arquivamento reversível, seleção de médico em consultas e cadastro rápido inline sem perda dos dados da consulta.
+  - **Dados do Nascimento e Sexo de Referência WHO:** seção dedicada no cadastro do bebê (hora, Apgar 1º/5º min, peso/comprimento/PC ao nascer, 6 vias de parto, alta hospitalar validada no servidor `>=` nascimento, prematuridade/idade gestacional e campo explícito `Menina` / `Menino`).
+  - **Crescimento vinculado ou avulso + 3 gráficos oficiais WHO 2006 (`0–60 meses`):** 6 datasets oficiais baixados diretamente de `cdn.who.int` com SHA-256 registrados em [`packages/domain/src/who/manifest.ts`](../packages/domain/src/who/manifest.ts), motor LMS oficial (`restricted tail` + ajuste de `0,7 cm` deitado/em pé sem alterar o valor salvo), bloqueio estrito quando o sexo WHO não está preenchido e `51/51` testes unitários + E2E Desktop/Mobile aprovados.
 - **Próximas evoluções opcionais (não iniciadas):**
   - Checklist de rotina e modo offline completo com fila persistente.
   - Exportação PDF e resumo assistido por IA (somente informativo, sem aconselhamento clínico).
   - App nativo Android/iOS (Expo) com push nativo e publicação nas lojas.
+
 
