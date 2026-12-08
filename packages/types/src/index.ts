@@ -214,6 +214,8 @@ export interface BabyRecord {
   nickname: string | null;
   birth_date: string | null;
   sex?: BabySex | null;
+  who_reference_sex?: WhoReferenceSex | null;
+  birth_details?: BabyBirthDetailsRecord | null;
   allergies?: string | null;
   health_notes?: string | null;
   avatar_storage_path: string | null;
@@ -414,10 +416,126 @@ export const APPOINTMENT_STATUS_LABELS_PT_BR: Record<AppointmentStatus, string> 
   canceled: "Cancelada",
 };
 
+export type WhoReferenceSex = "female" | "male";
+
+export const WHO_REFERENCE_SEX_LABELS_PT_BR: Record<WhoReferenceSex, string> = {
+  female: "Menina",
+  male: "Menino",
+};
+
+export const BRAZILIAN_UFS = [
+  "AC",
+  "AL",
+  "AP",
+  "AM",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MT",
+  "MS",
+  "MG",
+  "PA",
+  "PB",
+  "PR",
+  "PE",
+  "PI",
+  "RJ",
+  "RN",
+  "RS",
+  "RO",
+  "RR",
+  "SC",
+  "SP",
+  "SE",
+  "TO",
+] as const;
+
+export type BrazilianUf = (typeof BRAZILIAN_UFS)[number];
+
+export type DeliveryType =
+  | "vaginal_spontaneous"
+  | "vaginal_forceps"
+  | "vaginal_vacuum"
+  | "cesarean"
+  | "other"
+  | "not_informed";
+
+export const DELIVERY_TYPE_LABELS_PT_BR: Record<DeliveryType, string> = {
+  vaginal_spontaneous: "Vaginal espontâneo",
+  vaginal_forceps: "Vaginal instrumental por fórceps",
+  vaginal_vacuum: "Vaginal instrumental por vácuo-extrator",
+  cesarean: "Cesárea",
+  other: "Outro",
+  not_informed: "Não informado",
+};
+
+export type HeightMeasurementMethod = "recumbent_length" | "standing_height";
+
+export const HEIGHT_MEASUREMENT_METHOD_LABELS_PT_BR: Record<
+  HeightMeasurementMethod,
+  string
+> = {
+  recumbent_length: "Comprimento deitado",
+  standing_height: "Altura em pé",
+};
+
+export interface DoctorRecord {
+  id: string;
+  family_id: string;
+  full_name: string;
+  crm_number: string;
+  crm_state: BrazilianUf;
+  phone: string | null;
+  email: string | null;
+  specialty: string | null;
+  clinic_name: string | null;
+  notes: string | null;
+  is_active: boolean;
+  archived_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BabyBirthDetailsRecord {
+  baby_id: string;
+  family_id: string;
+  birth_time: string | null;
+  apgar_1_min: number | null;
+  apgar_5_min: number | null;
+  birth_weight_grams: number | null;
+  birth_length_cm: number | null;
+  birth_head_circumference_cm: number | null;
+  delivery_type: DeliveryType | null;
+  hospital_discharge_date: string | null;
+  discharge_weight_grams: number | null;
+  is_premature: boolean | null;
+  gestational_age_weeks: number | null;
+  gestational_age_days: number | null;
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface BabyAppointmentRecord {
   id: string;
   family_id: string;
   baby_id: string;
+  doctor_id?: string | null;
+  doctor?: Pick<
+    DoctorRecord,
+    | "id"
+    | "full_name"
+    | "crm_number"
+    | "crm_state"
+    | "specialty"
+    | "clinic_name"
+    | "is_active"
+  > | null;
   title: string;
   scheduled_at: string;
   location: string | null;
@@ -456,9 +574,15 @@ export interface BabyGrowthMeasurementRecord {
   family_id: string;
   baby_id: string;
   measured_on: string;
+  measured_time?: string | null;
   weight_kg: number | null;
   height_cm: number | null;
+  height_measurement_method?: HeightMeasurementMethod | null;
   head_circumference_cm: number | null;
+  appointment_id?: string | null;
+  appointment_title?: string | null;
+  doctor_id?: string | null;
+  doctor_label?: string | null;
   notes: string | null;
   created_by: string;
   author_name: string;

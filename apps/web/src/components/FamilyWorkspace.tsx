@@ -12,6 +12,7 @@ import {
   Plus,
   ShieldCheck,
   Smartphone,
+  Stethoscope,
   Syringe,
   TrendingUp,
   UserCog,
@@ -28,6 +29,7 @@ import {
   type BabyGrowthMeasurementRecord,
   type BabyRecord,
   type BabyVaccineRecord,
+  type DoctorRecord,
   type EventType,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
@@ -57,6 +59,7 @@ import { ORDERED_CATEGORY_TYPES } from "@/design-system/tokens";
 import { AppointmentsSection } from "@/components/AppointmentsSection";
 import { BabiesSection } from "@/components/BabiesSection";
 import { DailyDashboardAndTimeline } from "@/components/DailyDashboardAndTimeline";
+import { DoctorsSection } from "@/components/DoctorsSection";
 import { GrowthSection } from "@/components/GrowthSection";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { NotificationsDrawer } from "@/components/NotificationsDrawer";
@@ -94,6 +97,7 @@ interface FamilyWorkspaceProps {
   activeBabyId: string | null;
   memberBabyAccess: MemberBabyAccessRecord[];
   timelineEvents: TimelineEventRecord[];
+  doctors?: DoctorRecord[];
   appointments?: BabyAppointmentRecord[];
   vaccines?: BabyVaccineRecord[];
   growthMeasurements?: BabyGrowthMeasurementRecord[];
@@ -138,6 +142,7 @@ export function FamilyWorkspace({
   activeBabyId,
   memberBabyAccess,
   timelineEvents,
+  doctors = [],
   appointments = [],
   vaccines = [],
   growthMeasurements = [],
@@ -269,6 +274,7 @@ export function FamilyWorkspace({
   const [familySubTab, setFamilySubTab] = useState<
     | "babies"
     | "members"
+    | "doctors"
     | "appointments"
     | "vaccines"
     | "growth"
@@ -910,6 +916,24 @@ export function FamilyWorkspace({
                 <span className="truncate">Família</span>
               </button>
 
+              {activeMembership &&
+                (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
+                  <button
+                    type="button"
+                    onClick={() => setFamilySubTab("doctors")}
+                    className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                      familySubTab === "doctors"
+                        ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                        : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                    }`}
+                  >
+                    <Stethoscope aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      Médicos ({doctors.filter((d) => d.is_active).length})
+                    </span>
+                  </button>
+                )}
+
               {activeMembership && selectedBaby && (
                 <button
                   type="button"
@@ -1002,6 +1026,22 @@ export function FamilyWorkspace({
             </div>
           </section>
 
+          {/* Cadastro de Médicos dentro de Mais */}
+          {familySubTab === "doctors" &&
+            activeMembership &&
+            (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
+              <DoctorsSection
+                familyId={activeMembership.family.id}
+                userId={userId}
+                isAdmin={isAdmin}
+                canCreate={activeMembership.permissions.canCreateEvents}
+                canEditOwn={activeMembership.permissions.canEditOwnEvents}
+                canEditAny={activeMembership.permissions.canEditAnyEvent}
+                doctors={doctors}
+                onFeedback={handleFeedback}
+              />
+            )}
+
           {/* Tela 20 — Agenda / Consultas */}
           {familySubTab === "appointments" && activeMembership && selectedBaby && (
             <AppointmentsSection
@@ -1014,6 +1054,12 @@ export function FamilyWorkspace({
               canCreate={activeMembership.permissions.canCreateEvents}
               canEditOwn={activeMembership.permissions.canEditOwnEvents}
               canEditAny={activeMembership.permissions.canEditAnyEvent}
+              canManageDoctors={Boolean(
+                isAdmin ||
+                  (activeMembership.permissions.canCreateEvents &&
+                    activeMembership.permissions.canViewHealthNotes),
+              )}
+              doctors={doctors}
               appointments={appointments}
               onFeedback={handleFeedback}
             />
@@ -1080,6 +1126,9 @@ export function FamilyWorkspace({
               familyId={activeMembership.family.id}
               userId={userId}
               canManageBabies={canManageBabies}
+              canViewHealthNotes={Boolean(
+                isAdmin || activeMembership.permissions.canViewHealthNotes,
+              )}
               timeZone={displayTimezone}
               babies={babies}
               activeBabyId={selectedBaby?.id ?? null}

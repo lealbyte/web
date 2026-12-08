@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_PHOTO_SIZE_BYTES,
+  babyBirthDetailsSchema,
   createAppointmentSchema,
   createBabySchema,
   createFamilySchema,
   createGrowthMeasurementSchema,
   createInvitationSchema,
   createVaccineSchema,
+  doctorSchema,
   ianaTimezoneSchema,
   photoUploadSchema,
   recordDiaperSchema,
@@ -312,6 +314,74 @@ describe("@babycare/validation", () => {
         heightCm: null,
         headCircumferenceCm: null,
         notes: "Sem medidas",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("valida cadastro de médicos (CRM + UF) e dados do nascimento (Apgar e alta)", () => {
+    const familyId = "11111111-1111-4111-8111-111111111111";
+    const babyId = "22222222-2222-4222-8222-222222222222";
+
+    expect(
+      doctorSchema.safeParse({
+        familyId,
+        fullName: "Dra. Ana Pediatra",
+        crmNumber: "123456",
+        crmState: "SP",
+        phone: "(11) 99999-0000",
+        email: "dra.ana@clinica.example.com",
+        specialty: "Pediatria",
+        clinicName: "Clínica Central",
+        notes: "",
+      }).success,
+    ).toBe(true);
+
+    // UF inválida deve ser rejeitada
+    expect(
+      doctorSchema.safeParse({
+        familyId,
+        fullName: "Dr. Teste",
+        crmNumber: "12345",
+        crmState: "XX",
+      }).success,
+    ).toBe(false);
+
+    // Dados do nascimento válidos
+    expect(
+      babyBirthDetailsSchema.safeParse({
+        familyId,
+        babyId,
+        birthDate: "2026-06-15",
+        birthTime: "08:42",
+        apgar1Min: 9,
+        apgar5Min: 10,
+        birthWeightGrams: 3280,
+        birthLengthCm: 49.5,
+        birthHeadCircumferenceCm: 34.2,
+        deliveryType: "vaginal_spontaneous",
+        hospitalDischargeDate: "2026-06-17",
+        dischargeWeightGrams: 3120,
+        isPremature: false,
+        notes: "",
+      }).success,
+    ).toBe(true);
+
+    // Apgar acima de 10 deve ser rejeitado
+    expect(
+      babyBirthDetailsSchema.safeParse({
+        familyId,
+        babyId,
+        apgar1Min: 11,
+      }).success,
+    ).toBe(false);
+
+    // Data de alta anterior ao nascimento deve ser rejeitada
+    expect(
+      babyBirthDetailsSchema.safeParse({
+        familyId,
+        babyId,
+        birthDate: "2026-06-15",
+        hospitalDischargeDate: "2026-06-14",
       }).success,
     ).toBe(false);
   });

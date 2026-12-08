@@ -14,8 +14,10 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   BABY_SEX_LABELS_PT_BR,
+  WHO_REFERENCE_SEX_LABELS_PT_BR,
   type BabyRecord,
   type BabySex,
+  type WhoReferenceSex,
 } from "@babycare/types";
 import { createBabySchema } from "@babycare/validation";
 import {
@@ -24,6 +26,15 @@ import {
   formatIsoDateBR,
   getInitials,
 } from "@babycare/domain";
+import {
+  BirthDetailsFields,
+  BirthDetailsSummary,
+  birthDetailsToDraft,
+  createEmptyBirthDetailsDraft,
+  hasAnyBirthDetail,
+  parseBirthDetailsDraft,
+  type BirthDetailsDraft,
+} from "@/components/BirthDetailsFields";
 import { EmptyState, FORM_INPUT_CLASS, FormField } from "@/components/ui";
 import {
   PRIVATE_MEDIA_BUCKET,
@@ -36,6 +47,7 @@ interface BabiesSectionProps {
   familyId: string;
   userId: string;
   canManageBabies: boolean;
+  canViewHealthNotes: boolean;
   timeZone: string;
   babies: BabyRecord[];
   activeBabyId: string | null;
@@ -54,6 +66,7 @@ export function BabiesSection({
   familyId,
   userId,
   canManageBabies,
+  canViewHealthNotes,
   timeZone,
   babies,
   activeBabyId,
@@ -69,9 +82,13 @@ export function BabiesSection({
   const [nickname, setNickname] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [sex, setSex] = useState<BabySex | "">("");
+  const [whoRefSex, setWhoRefSex] = useState<WhoReferenceSex | "">("");
   const [allergies, setAllergies] = useState("");
   const [healthNotes, setHealthNotes] = useState("");
   const [notes, setNotes] = useState("");
+  const [birthDraft, setBirthDraft] = useState<BirthDetailsDraft>(() =>
+    createEmptyBirthDetailsDraft(),
+  );
   const [saving, setSaving] = useState(false);
 
   // Edição inline de bebê existente (Tela 05)
@@ -80,9 +97,14 @@ export function BabiesSection({
   const [editNickname, setEditNickname] = useState("");
   const [editBirthDate, setEditBirthDate] = useState("");
   const [editSex, setEditSex] = useState<BabySex | "">("");
+  const [editWhoRefSex, setEditWhoRefSex] = useState<WhoReferenceSex | "">("");
   const [editAllergies, setEditAllergies] = useState("");
   const [editHealthNotes, setEditHealthNotes] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [editBirthDraft, setEditBirthDraft] = useState<BirthDetailsDraft>(() =>
+    createEmptyBirthDetailsDraft(),
+  );
+  const [editHadBirthDetails, setEditHadBirthDetails] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
@@ -98,9 +120,12 @@ export function BabiesSection({
     setEditNickname(baby.nickname ?? "");
     setEditBirthDate(baby.birth_date ?? "");
     setEditSex((baby.sex as BabySex | null) ?? "");
+    setEditWhoRefSex((baby.who_reference_sex as WhoReferenceSex | null) ?? "");
     setEditAllergies(baby.allergies ?? "");
     setEditHealthNotes(baby.health_notes ?? "");
     setEditNotes(baby.notes ?? "");
+    setEditBirthDraft(birthDetailsToDraft(baby.birth_details));
+    setEditHadBirthDetails(Boolean(baby.birth_details));
     setConfirmArchiveId(null);
   }
 
@@ -115,6 +140,7 @@ export function BabiesSection({
       nickname: editNickname,
       birthDate: editBirthDate,
       sex: editSex,
+      whoReferenceSex: editWhoRefSex,
       allergies: editAllergies,
       healthNotes: editHealthNotes,
       notes: editNotes,
@@ -127,6 +153,28 @@ export function BabiesSection({
       return;
     }
 
+    const shouldSaveBirthDetails =
+      canViewHealthNotes &&
+      (editHadBirthDetails || hasAnyBirthDetail(editBirthDraft));
+
+    let parsedBirth: ReturnType<typeof parseBirthDetailsDraft> | null = null;
+    if (shouldSaveBirthDetails) {
+      parsedBirth = parseBirthDetailsDraft(
+        editBirthDraft,
+        familyId,
+        babyId,
+        parsed.data.birthDate,
+      );
+      if (!parsedBirth.success) {
+        onFeedback(
+          "error",
+          parsedBirth.error.issues[0]?.message ??
+            "Verifique os dados do nascimento.",
+        );
+        return;
+      }
+    }
+
     setSavingEdit(true);
     try {
       const supabase = createBrowserSupabaseClient();
@@ -137,6 +185,7 @@ export function BabiesSection({
           nickname: parsed.data.nickname,
           birth_date: parsed.data.birthDate,
           sex: parsed.data.sex,
+          who_reference_sex: parsed.data.whoReferenceSex,
           allergies: parsed.data.allergies,
           health_notes: parsed.data.healthNotes,
           notes: parsed.data.notes,
@@ -146,6 +195,37 @@ export function BabiesSection({
       if (error) {
         onFeedback("error", translateAuthError(error.message));
         return;
+      }
+
+      if (parsedBirth && parsedBirth.success) {
+        const bd = parsedBirth.data;
+        const { error: birthError } = await supabase
+          .from("baby_birth_details")
+          .upsert(
+            {
+              baby_id: babyId,
+              family_id: familyId,
+              birth_time: bd.birthTime,
+              apgar_1_min: bd.apgar1Min ?? null,
+              apgar_5_min: bd.apgar5Min ?? null,
+              birth_weight_grams: bd.birthWeightGrams ?? null,
+              birth_length_cm: bd.birthLengthCm ?? null,
+              birth_head_circumference_cm: bd.birthHeadCircumferenceCm ?? null,
+              delivery_type: bd.deliveryType,
+              hospital_discharge_date: bd.hospitalDischargeDate,
+              discharge_weight_grams: bd.dischargeWeightGrams ?? null,
+              is_premature: bd.isPremature ?? false,
+              gestational_age_weeks: bd.gestationalAgeWeeks ?? null,
+              gestational_age_days: bd.gestationalAgeDays ?? null,
+              notes: bd.notes,
+              created_by: userId,
+            },
+            { onConflict: "baby_id" },
+          );
+        if (birthError) {
+          onFeedback("error", translateAuthError(birthError.message));
+          return;
+        }
       }
 
       setEditingBabyId(null);
@@ -167,6 +247,7 @@ export function BabiesSection({
       nickname,
       birthDate,
       sex,
+      whoReferenceSex: whoRefSex,
       allergies,
       healthNotes,
       notes,
@@ -177,6 +258,25 @@ export function BabiesSection({
         parsed.error.issues[0]?.message ?? "Verifique os dados do bebê.",
       );
       return;
+    }
+
+    const shouldSaveBirth = canViewHealthNotes && hasAnyBirthDetail(birthDraft);
+    const placeholderUuid = "00000000-0000-4000-8000-000000000000";
+    if (shouldSaveBirth) {
+      const preCheck = parseBirthDetailsDraft(
+        birthDraft,
+        familyId,
+        placeholderUuid,
+        parsed.data.birthDate,
+      );
+      if (!preCheck.success) {
+        onFeedback(
+          "error",
+          preCheck.error.issues[0]?.message ??
+            "Verifique os dados do nascimento.",
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -190,6 +290,7 @@ export function BabiesSection({
           nickname: parsed.data.nickname,
           birth_date: parsed.data.birthDate,
           sex: parsed.data.sex,
+          who_reference_sex: parsed.data.whoReferenceSex,
           allergies: parsed.data.allergies,
           health_notes: parsed.data.healthNotes,
           notes: parsed.data.notes,
@@ -203,15 +304,60 @@ export function BabiesSection({
         return;
       }
 
+      const newBabyId = data.id as string;
+      if (shouldSaveBirth) {
+        const parsedBirth = parseBirthDetailsDraft(
+          birthDraft,
+          familyId,
+          newBabyId,
+          parsed.data.birthDate,
+        );
+        if (parsedBirth.success) {
+          const bd = parsedBirth.data;
+          const { error: birthError } = await supabase
+            .from("baby_birth_details")
+            .upsert(
+              {
+                baby_id: newBabyId,
+                family_id: familyId,
+                birth_time: bd.birthTime,
+                apgar_1_min: bd.apgar1Min ?? null,
+                apgar_5_min: bd.apgar5Min ?? null,
+                birth_weight_grams: bd.birthWeightGrams ?? null,
+                birth_length_cm: bd.birthLengthCm ?? null,
+                birth_head_circumference_cm:
+                  bd.birthHeadCircumferenceCm ?? null,
+                delivery_type: bd.deliveryType,
+                hospital_discharge_date: bd.hospitalDischargeDate,
+                discharge_weight_grams: bd.dischargeWeightGrams ?? null,
+                is_premature: bd.isPremature ?? false,
+                gestational_age_weeks: bd.gestationalAgeWeeks ?? null,
+                gestational_age_days: bd.gestationalAgeDays ?? null,
+                notes: bd.notes,
+                created_by: userId,
+              },
+              { onConflict: "baby_id" },
+            );
+          if (birthError) {
+            onFeedback(
+              "error",
+              `Bebê criado, mas houve erro ao salvar dados do nascimento: ${translateAuthError(birthError.message)}`,
+            );
+          }
+        }
+      }
+
       setName("");
       setNickname("");
       setBirthDate("");
       setSex("");
+      setWhoRefSex("");
       setAllergies("");
       setHealthNotes("");
       setNotes("");
+      setBirthDraft(createEmptyBirthDetailsDraft());
       onFeedback("success", "Bebê cadastrado com sucesso!");
-      onSelectBaby(data.id as string);
+      onSelectBaby(newBabyId);
       router.refresh();
     } catch {
       onFeedback("error", "Erro inesperado ao cadastrar bebê.");
@@ -392,6 +538,21 @@ export function BabiesSection({
                               : ""}
                           </p>
                         )}
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {baby.who_reference_sex ? (
+                            <span className="inline-flex items-center rounded-full bg-[#F3EEFF] px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
+                              Curvas WHO:{" "}
+                              {WHO_REFERENCE_SEX_LABELS_PT_BR[baby.who_reference_sex]}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-[#FEFCE8] px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                              Sexo de referência WHO não informado
+                            </span>
+                          )}
+                        </div>
+                        {canViewHealthNotes && (
+                          <BirthDetailsSummary details={baby.birth_details} />
+                        )}
                         {baby.allergies && (
                           <p className="mt-1.5 text-xs text-amber-950">
                             <strong>Alergias / restrições:</strong>{" "}
@@ -537,8 +698,29 @@ export function BabiesSection({
                       </FormField>
 
                       <FormField
+                        id={`edit-who-sex-${baby.id}`}
+                        label="Sexo de referência para curvas WHO"
+                        helperText="Define se o gráfico carrega as tabelas oficiais WHO de Menina ou Menino."
+                      >
+                        <select
+                          id={`edit-who-sex-${baby.id}`}
+                          value={editWhoRefSex}
+                          onChange={(e) =>
+                            setEditWhoRefSex(
+                              e.target.value as WhoReferenceSex | "",
+                            )
+                          }
+                          className={FORM_INPUT_CLASS}
+                        >
+                          <option value="">Não informado (curvas WHO bloqueadas)</option>
+                          <option value="female">Menina</option>
+                          <option value="male">Menino</option>
+                        </select>
+                      </FormField>
+
+                      <FormField
                         id={`edit-sex-${baby.id}`}
-                        label="Sexo (opcional)"
+                        label="Identificação no perfil (opcional)"
                       >
                         <select
                           id={`edit-sex-${baby.id}`}
@@ -599,6 +781,14 @@ export function BabiesSection({
                           />
                         </FormField>
                       </div>
+
+                      {canViewHealthNotes && (
+                        <BirthDetailsFields
+                          prefix={`edit-bd-${baby.id}`}
+                          draft={editBirthDraft}
+                          onChange={setEditBirthDraft}
+                        />
+                      )}
 
                       <div className="flex flex-wrap gap-2 sm:col-span-2">
                         <button
@@ -712,8 +902,8 @@ export function BabiesSection({
                 Adicionar bebê
               </h2>
               <p className="text-xs text-[#64748B]">
-                Dados de saúde e alergias são opcionais, informativos e
-                restritos às permissões da família.
+                Dados de saúde, nascimento e alergias são opcionais, informativos
+                e restritos às permissões da família.
               </p>
             </div>
           </div>
@@ -761,7 +951,26 @@ export function BabiesSection({
               />
             </FormField>
 
-            <FormField id="babySex" label="Sexo (opcional)">
+            <FormField
+              id="babyWhoRefSex"
+              label="Sexo de referência para curvas WHO"
+              helperText="Obrigatório para exibir as curvas oficiais WHO (Menina ou Menino)."
+            >
+              <select
+                id="babyWhoRefSex"
+                value={whoRefSex}
+                onChange={(e) =>
+                  setWhoRefSex(e.target.value as WhoReferenceSex | "")
+                }
+                className={FORM_INPUT_CLASS}
+              >
+                <option value="">Selecionar (Menina ou Menino)</option>
+                <option value="female">Menina</option>
+                <option value="male">Menino</option>
+              </select>
+            </FormField>
+
+            <FormField id="babySex" label="Identificação no perfil (opcional)">
               <select
                 id="babySex"
                 value={sex}
@@ -820,6 +1029,14 @@ export function BabiesSection({
                 />
               </FormField>
             </div>
+
+            {canViewHealthNotes && (
+              <BirthDetailsFields
+                prefix="new-bd"
+                draft={birthDraft}
+                onChange={setBirthDraft}
+              />
+            )}
 
             <div className="sm:col-span-2">
               <button

@@ -15,10 +15,13 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   APPOINTMENT_STATUS_LABELS_PT_BR,
+  BRAZILIAN_UFS,
   type AppointmentStatus,
   type BabyAppointmentRecord,
+  type BrazilianUf,
+  type DoctorRecord,
 } from "@babycare/types";
-import { createAppointmentSchema } from "@babycare/validation";
+import { createAppointmentSchema, doctorSchema } from "@babycare/validation";
 import {
   formatDateTimeBR,
   formatTimeBR,
@@ -39,6 +42,8 @@ interface AppointmentsSectionProps {
   canCreate: boolean;
   canEditOwn: boolean;
   canEditAny: boolean;
+  canManageDoctors: boolean;
+  doctors: DoctorRecord[];
   appointments: BabyAppointmentRecord[];
   onFeedback: (type: "success" | "error", text: string) => void;
 }
@@ -50,7 +55,8 @@ function getDefaultFutureLocalDateTime(timeZone: string): string {
 
 /**
  * Tela 20 — Agenda / Consultas (Colorido Premium).
- * Lista e criação de consultas/compromissos do bebê sem integração automática com calendário externo.
+ * Lista e criação de consultas/compromissos do bebê com vínculo opcional ao cadastro de médicos
+ * e cadastro inline de novo médico sem perder os dados já preenchidos.
  */
 export function AppointmentsSection({
   familyId,
@@ -62,6 +68,8 @@ export function AppointmentsSection({
   canCreate,
   canEditOwn,
   canEditAny,
+  canManageDoctors,
+  doctors,
   appointments,
   onFeedback,
 }: AppointmentsSectionProps) {
@@ -71,10 +79,20 @@ export function AppointmentsSection({
   );
   const [showForm, setShowForm] = useState(appointments.length === 0 && canCreate);
 
+  // Lista local mesclada com recém-cadastrados inline para seleção imediata sem perder o formulário
+  const [inlineDoctors, setInlineDoctors] = useState<DoctorRecord[]>([]);
+  const activeDoctors = [
+    ...doctors.filter((d) => d.is_active),
+    ...inlineDoctors.filter(
+      (d) => d.is_active && !doctors.some((existing) => existing.id === d.id),
+    ),
+  ];
+
   const [title, setTitle] = useState("");
   const [scheduledLocal, setScheduledLocal] = useState(() =>
     getDefaultFutureLocalDateTime(timeZone),
   );
+  const [selectedDoctorId, setSelectedDoctorId] = useState("");
   const [location, setLocation] = useState("");
   const [professionalName, setProfessionalName] = useState("");
   const [reminderEnabled, setReminderEnabled] = useState(false);
@@ -82,6 +100,17 @@ export function AppointmentsSection({
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Cadastro rápido inline de médico (sem limpar os campos da consulta)
+  const [showQuickDoctor, setShowQuickDoctor] = useState(false);
+  const [quickDocName, setQuickDocName] = useState("");
+  const [quickDocCrm, setQuickDocCrm] = useState("");
+  const [quickDocUf, setQuickDocUf] = useState<BrazilianUf>("SP");
+  const [quickDocSpecialty, setQuickDocSpecialty] = useState("Pediatria");
+  const [quickDocClinic, setQuickDocClinic] = useState("");
+  const [quickDocPhone, setQuickDocPhone] = useState("");
+  const [quickDocEmail, setQuickDocEmail] = useState("");
+  const [savingQuickDoctor, setSavingQuickDoctor] = useState(false);
 
   const visibleAppointments = appointments.filter((item) => {
     if (filter === "upcoming") return item.status === "scheduled";
@@ -97,6 +126,104 @@ export function AppointmentsSection({
     );
   }
 
+  function handleSelectDoctor(doctorId: string) {
+    setSelectedDoctorId(doctorId);
+    const chosen = activeDoctors.find((d) => d.id === doctorId);
+    if (chosen) {
+      setProfessionalName(
+        chosen.specialty
+          ? `${chosen.full_name} (${chosen.specialty})`
+          : chosen.full_name,
+      );
+      if (!location.trim() && chosen.clinic_name) {
+        setLocation(chosen.clinic_name);
+      }
+    }
+  }
+
+  async function handleSaveQuickDoctor() {
+    const parsed = doctorSchema.safeParse({
+      familyId,
+      fullName: quickDocName,
+      crmNumber: quickDocCrm,
+      crmState: quickDocUf,
+      specialty: quickDocSpecialty,
+      clinicName: quickDocClinic,
+      phone: quickDocPhone,
+      email: quickDocEmail,
+      notes: "",
+    });
+
+    if (!parsed.success) {
+      onFeedback(
+        "error",
+        parsed.error.issues[0]?.message ?? "Verifique os dados do médico.",
+      );
+      return;
+    }
+
+    setSavingQuickDoctor(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { data, error } = await supabase
+        .from("doctors")
+        .insert({
+          family_id: parsed.data.familyId,
+          full_name: parsed.data.fullName,
+          crm_number: parsed.data.crmNumber,
+          crm_state: parsed.data.crmState,
+          specialty: parsed.data.specialty,
+          clinic_name: parsed.data.clinicName,
+          phone: parsed.data.phone,
+          email: parsed.data.email,
+          notes: null,
+          is_active: true,
+          created_by: userId,
+        })
+        .select("*")
+        .single();
+
+      if (error) {
+        if (error.message.includes("uq_doctors_active_crm_per_family")) {
+          onFeedback(
+            "error",
+            "Já existe um médico ativo cadastrado com este CRM e UF.",
+          );
+          return;
+        }
+        onFeedback("error", translateAuthError(error.message));
+        return;
+      }
+
+      const created = data as DoctorRecord;
+      setInlineDoctors((prev) => [...prev, created]);
+      setSelectedDoctorId(created.id);
+      setProfessionalName(
+        created.specialty
+          ? `${created.full_name} (${created.specialty})`
+          : created.full_name,
+      );
+      if (!location.trim() && created.clinic_name) {
+        setLocation(created.clinic_name);
+      }
+      setQuickDocName("");
+      setQuickDocCrm("");
+      setQuickDocClinic("");
+      setQuickDocPhone("");
+      setQuickDocEmail("");
+      setShowQuickDoctor(false);
+      onFeedback(
+        "success",
+        "Médico cadastrado e selecionado na consulta!",
+      );
+      router.refresh();
+    } catch {
+      onFeedback("error", "Erro inesperado ao cadastrar o médico.");
+    } finally {
+      setSavingQuickDoctor(false);
+    }
+  }
+
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     let scheduledAtIso: string;
@@ -110,6 +237,7 @@ export function AppointmentsSection({
     const parsed = createAppointmentSchema.safeParse({
       familyId,
       babyId,
+      doctorId: selectedDoctorId || null,
       title,
       scheduledAt: scheduledAtIso,
       location,
@@ -133,6 +261,7 @@ export function AppointmentsSection({
       const { error } = await supabase.from("baby_appointments").insert({
         family_id: parsed.data.familyId,
         baby_id: parsed.data.babyId,
+        doctor_id: parsed.data.doctorId,
         title: parsed.data.title,
         scheduled_at: parsed.data.scheduledAt,
         location: parsed.data.location,
@@ -149,10 +278,12 @@ export function AppointmentsSection({
       }
 
       setTitle("");
+      setSelectedDoctorId("");
       setLocation("");
       setProfessionalName("");
       setNotes("");
       setReminderEnabled(false);
+      setShowQuickDoctor(false);
       setShowForm(false);
       onFeedback("success", "Consulta salva na agenda do bebê!");
       router.refresh();
@@ -281,6 +412,200 @@ export function AppointmentsSection({
                 />
               </div>
             </div>
+
+            {/* Seleção de médico cadastrado ou cadastro rápido inline sem perder os campos da consulta */}
+            {(activeDoctors.length > 0 || canManageDoctors) && (
+              <div className="space-y-2.5 rounded-2xl border border-[#BAE6FD] bg-white p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="appt-doctor"
+                    className="text-xs font-extrabold text-[#172554]"
+                  >
+                    Médico cadastrado (opcional)
+                  </label>
+                  {canManageDoctors && (
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickDoctor((prev) => !prev)}
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border border-[#7C3AED] bg-[#FAF8FF] px-3 text-[11px] font-extrabold text-[#7C3AED] transition hover:bg-[#F3EEFF]"
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>
+                        {showQuickDoctor
+                          ? "Fechar cadastro rápido"
+                          : "Cadastrar novo médico"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  id="appt-doctor"
+                  value={selectedDoctorId}
+                  onChange={(e) => handleSelectDoctor(e.target.value)}
+                  className={FORM_INPUT_CLASS}
+                >
+                  <option value="">
+                    {activeDoctors.length > 0
+                      ? "Selecionar médico da família (ou preencher manualmente abaixo)"
+                      : "Nenhum médico cadastrado — clique em Cadastrar novo médico"}
+                  </option>
+                  {activeDoctors.map((doc) => (
+                    <option key={doc.id} value={doc.id}>
+                      {doc.full_name} — CRM {doc.crm_number}/{doc.crm_state}
+                      {doc.specialty ? ` (${doc.specialty})` : ""}
+                    </option>
+                  ))}
+                </select>
+
+                {showQuickDoctor && canManageDoctors && (
+                  <div className="space-y-2.5 rounded-2xl border border-[#DDD6FE] bg-[#FAF8FF] p-3">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#6D28D9]">
+                      Cadastro rápido de médico (mantém esta consulta preenchida)
+                    </p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="quick-doc-name"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          Nome completo *
+                        </label>
+                        <input
+                          id="quick-doc-name"
+                          type="text"
+                          value={quickDocName}
+                          onChange={(e) => setQuickDocName(e.target.value)}
+                          placeholder="Ex.: Dr. Carlos Souza"
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="quick-doc-crm"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          CRM *
+                        </label>
+                        <input
+                          id="quick-doc-crm"
+                          type="text"
+                          value={quickDocCrm}
+                          onChange={(e) => setQuickDocCrm(e.target.value)}
+                          placeholder="Ex.: 987654"
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="quick-doc-uf"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          UF *
+                        </label>
+                        <select
+                          id="quick-doc-uf"
+                          value={quickDocUf}
+                          onChange={(e) =>
+                            setQuickDocUf(e.target.value as BrazilianUf)
+                          }
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        >
+                          {BRAZILIAN_UFS.map((uf) => (
+                            <option key={uf} value={uf}>
+                              {uf}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="quick-doc-specialty"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          Especialidade
+                        </label>
+                        <input
+                          id="quick-doc-specialty"
+                          type="text"
+                          value={quickDocSpecialty}
+                          onChange={(e) => setQuickDocSpecialty(e.target.value)}
+                          placeholder="Pediatria"
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="quick-doc-clinic"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          Clínica / local
+                        </label>
+                        <input
+                          id="quick-doc-clinic"
+                          type="text"
+                          value={quickDocClinic}
+                          onChange={(e) => setQuickDocClinic(e.target.value)}
+                          placeholder="Clínica Central"
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="quick-doc-phone"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          Telefone
+                        </label>
+                        <input
+                          id="quick-doc-phone"
+                          type="tel"
+                          value={quickDocPhone}
+                          onChange={(e) => setQuickDocPhone(e.target.value)}
+                          placeholder="(11) 99999-9999"
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="quick-doc-email"
+                          className="block text-[11px] font-bold text-[#172554]"
+                        >
+                          E-mail
+                        </label>
+                        <input
+                          id="quick-doc-email"
+                          type="email"
+                          value={quickDocEmail}
+                          onChange={(e) => setQuickDocEmail(e.target.value)}
+                          placeholder="medico@clinica.com.br"
+                          className={`mt-1 ${FORM_INPUT_CLASS}`}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={savingQuickDoctor}
+                        onClick={() => void handleSaveQuickDoctor()}
+                        className="min-h-9 cursor-pointer rounded-xl bg-[#0284C7] px-3.5 text-xs font-extrabold text-white transition hover:bg-[#0369A1] disabled:opacity-60"
+                      >
+                        {savingQuickDoctor
+                          ? "Salvando médico..."
+                          : "Salvar e selecionar médico"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickDoctor(false)}
+                        className="min-h-9 cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#64748B]"
+                      >
+                        Fechar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -442,14 +767,35 @@ export function AppointmentsSection({
                     </div>
 
                     <div className="mt-2 space-y-1 text-xs text-[#64748B]">
-                      {item.professional_name && (
-                        <p className="flex items-center gap-1.5">
+                      {item.doctor ? (
+                        <p className="flex flex-wrap items-center gap-1.5 font-semibold text-[#172554]">
                           <Stethoscope
                             aria-hidden="true"
                             className="h-3.5 w-3.5 shrink-0 text-[#0284C7]"
                           />
-                          <span>{item.professional_name}</span>
+                          <span>
+                            {item.doctor.full_name} · CRM{" "}
+                            {item.doctor.crm_number}/{item.doctor.crm_state}
+                            {item.doctor.specialty
+                              ? ` (${item.doctor.specialty})`
+                              : ""}
+                          </span>
+                          {!item.doctor.is_active && (
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              Arquivado
+                            </span>
+                          )}
                         </p>
+                      ) : (
+                        item.professional_name && (
+                          <p className="flex items-center gap-1.5">
+                            <Stethoscope
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 shrink-0 text-[#0284C7]"
+                            />
+                            <span>{item.professional_name}</span>
+                          </p>
+                        )
                       )}
                       {item.location && (
                         <p className="flex items-center gap-1.5">

@@ -4,10 +4,12 @@ import {
   type AppointmentStatus,
   type AuditLogRecord,
   type BabyAppointmentRecord,
+  type BabyBirthDetailsRecord,
   type BabyGrowthMeasurementRecord,
   type BabyRecord,
   type BabyVaccineRecord,
   type DiaperDetailView,
+  type DoctorRecord,
   type EventPhotoView,
   type EventType,
   type FamilyInvitationRecord,
@@ -17,6 +19,7 @@ import {
   type FamilyRole,
   type FeedingDetailView,
   type HealthNoteDetailView,
+  type HeightMeasurementMethod,
   type MedicationDetailView,
   type MemberBabyAccessRecord,
   type NotificationPreferencesRecord,
@@ -122,6 +125,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   let selectedBabyId: string | null = null;
   let memberBabyAccess: MemberBabyAccessRecord[] = [];
   let timelineEvents: TimelineEventRecord[] = [];
+  let doctors: DoctorRecord[] = [];
   let appointments: BabyAppointmentRecord[] = [];
   let vaccines: BabyVaccineRecord[] = [];
   let growthMeasurements: BabyGrowthMeasurementRecord[] = [];
@@ -134,28 +138,70 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   if (selectedMembership) {
     const famId = selectedMembership.family.id;
 
-    const [babiesRes, mbaRes, famMembersRes] = await Promise.all([
-      supabase
-        .from("babies")
-        .select(
-          "id, family_id, name, nickname, birth_date, sex, allergies, health_notes, avatar_storage_path, notes, archived_at, created_by, created_at, updated_at",
-        )
-        .eq("family_id", famId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("member_baby_access")
-        .select("family_member_id, baby_id")
-        .eq("family_id", famId),
-      supabase
-        .from("family_members")
-        .select(
-          "id, family_id, user_id, role, relationship_label, status, all_babies_access, permissions, joined_at, revoked_at, profile:profiles!family_members_user_id_fkey(id, full_name)",
-        )
-        .eq("family_id", famId)
-        .order("joined_at", { ascending: true }),
-    ]);
+    const [babiesRes, birthDetailsRes, doctorsRes, mbaRes, famMembersRes] =
+      await Promise.all([
+        supabase
+          .from("babies")
+          .select(
+            "id, family_id, name, nickname, birth_date, sex, who_reference_sex, allergies, health_notes, avatar_storage_path, notes, archived_at, created_by, created_at, updated_at",
+          )
+          .eq("family_id", famId)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("baby_birth_details")
+          .select(
+            "baby_id, family_id, birth_time, apgar_1_min, apgar_5_min, birth_weight_grams, birth_length_cm, birth_head_circumference_cm, delivery_type, hospital_discharge_date, discharge_weight_grams, is_premature, gestational_age_weeks, gestational_age_days, notes, created_by, created_at, updated_at",
+          )
+          .eq("family_id", famId),
+        supabase
+          .from("doctors")
+          .select(
+            "id, family_id, full_name, crm_number, crm_state, phone, email, specialty, clinic_name, notes, is_active, archived_at, created_by, created_at, updated_at",
+          )
+          .eq("family_id", famId)
+          .order("is_active", { ascending: false })
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("member_baby_access")
+          .select("family_member_id, baby_id")
+          .eq("family_id", famId),
+        supabase
+          .from("family_members")
+          .select(
+            "id, family_id, user_id, role, relationship_label, status, all_babies_access, permissions, joined_at, revoked_at, profile:profiles!family_members_user_id_fkey(id, full_name)",
+          )
+          .eq("family_id", famId)
+          .order("joined_at", { ascending: true }),
+      ]);
 
-    babies = (babiesRes.data as BabyRecord[] | null) ?? [];
+    const birthDetailsByBabyId = new Map<string, BabyBirthDetailsRecord>();
+    for (const row of (birthDetailsRes.data as BabyBirthDetailsRecord[] | null) ??
+      []) {
+      birthDetailsByBabyId.set(row.baby_id, {
+        ...row,
+        birth_length_cm:
+          row.birth_length_cm !== null && row.birth_length_cm !== undefined
+            ? Number(row.birth_length_cm)
+            : null,
+        birth_head_circumference_cm:
+          row.birth_head_circumference_cm !== null &&
+          row.birth_head_circumference_cm !== undefined
+            ? Number(row.birth_head_circumference_cm)
+            : null,
+      });
+    }
+
+    babies = ((babiesRes.data as BabyRecord[] | null) ?? []).map((b) => ({
+      ...b,
+      birth_details: birthDetailsByBabyId.get(b.id) ?? null,
+    }));
+
+    doctors = (doctorsRes.data as DoctorRecord[] | null) ?? [];
+    const doctorById = new Map<string, DoctorRecord>();
+    for (const doc of doctors) {
+      doctorById.set(doc.id, doc);
+    }
+
     memberBabyAccess =
       (mbaRes.data as MemberBabyAccessRecord[] | null) ?? [];
 
@@ -212,7 +258,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_appointments")
           .select(
-            "id, family_id, baby_id, title, scheduled_at, location, professional_name, status, reminder_enabled, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_appointments_created_by_fkey(id, full_name)",
+            "id, family_id, baby_id, doctor_id, title, scheduled_at, location, professional_name, status, reminder_enabled, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_appointments_created_by_fkey(id, full_name)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
@@ -232,7 +278,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_growth_measurements")
           .select(
-            "id, family_id, baby_id, measured_on, weight_kg, height_cm, head_circumference_cm, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_growth_measurements_created_by_fkey(id, full_name)",
+            "id, family_id, baby_id, measured_on, measured_time, weight_kg, height_cm, height_measurement_method, head_circumference_cm, appointment_id, doctor_id, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_growth_measurements_created_by_fkey(id, full_name)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
@@ -294,12 +340,28 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         };
       });
 
+      const appointmentTitleById = new Map<string, string>();
       appointments = (apptsRes.data ?? []).map((row) => {
         const author = firstOrNull(row.author);
+        const docId = (row.doctor_id as string | null) ?? null;
+        const linkedDoc = docId ? (doctorById.get(docId) ?? null) : null;
+        appointmentTitleById.set(row.id as string, row.title as string);
         return {
           id: row.id as string,
           family_id: row.family_id as string,
           baby_id: row.baby_id as string,
+          doctor_id: docId,
+          doctor: linkedDoc
+            ? {
+                id: linkedDoc.id,
+                full_name: linkedDoc.full_name,
+                crm_number: linkedDoc.crm_number,
+                crm_state: linkedDoc.crm_state,
+                specialty: linkedDoc.specialty,
+                clinic_name: linkedDoc.clinic_name,
+                is_active: linkedDoc.is_active,
+              }
+            : null,
           title: row.title as string,
           scheduled_at: row.scheduled_at as string,
           location: (row.location as string | null) ?? null,
@@ -343,11 +405,15 @@ export default async function AppPage({ searchParams }: AppPageProps) {
 
       growthMeasurements = (growthRes.data ?? []).map((row) => {
         const author = firstOrNull(row.author);
+        const apptId = (row.appointment_id as string | null) ?? null;
+        const docId = (row.doctor_id as string | null) ?? null;
+        const linkedDoc = docId ? (doctorById.get(docId) ?? null) : null;
         return {
           id: row.id as string,
           family_id: row.family_id as string,
           baby_id: row.baby_id as string,
           measured_on: row.measured_on as string,
+          measured_time: (row.measured_time as string | null) ?? null,
           weight_kg:
             row.weight_kg !== null && row.weight_kg !== undefined
               ? Number(row.weight_kg)
@@ -356,11 +422,22 @@ export default async function AppPage({ searchParams }: AppPageProps) {
             row.height_cm !== null && row.height_cm !== undefined
               ? Number(row.height_cm)
               : null,
+          height_measurement_method:
+            (row.height_measurement_method as HeightMeasurementMethod | null) ??
+            null,
           head_circumference_cm:
             row.head_circumference_cm !== null &&
             row.head_circumference_cm !== undefined
               ? Number(row.head_circumference_cm)
               : null,
+          appointment_id: apptId,
+          appointment_title: apptId
+            ? (appointmentTitleById.get(apptId) ?? null)
+            : null,
+          doctor_id: docId,
+          doctor_label: linkedDoc
+            ? `${linkedDoc.full_name} · CRM ${linkedDoc.crm_number}/${linkedDoc.crm_state}`
+            : null,
           notes: (row.notes as string | null) ?? null,
           created_by: row.created_by as string,
           author_name: String(author?.full_name || "Responsável"),
@@ -468,6 +545,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       activeBabyId={selectedBabyId}
       memberBabyAccess={memberBabyAccess}
       timelineEvents={timelineEvents}
+      doctors={doctors}
       appointments={appointments}
       vaccines={vaccines}
       growthMeasurements={growthMeasurements}

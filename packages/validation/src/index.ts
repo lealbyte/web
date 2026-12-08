@@ -152,6 +152,8 @@ export const sleepTypeSchema = z.enum(["nap", "night"]);
 
 export const babySexSchema = z.enum(["female", "male", "other", "unspecified"]);
 
+export const whoReferenceSexSchema = z.enum(["female", "male"]);
+
 export const birthDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data de nascimento válida (AAAA-MM-DD).")
@@ -175,6 +177,11 @@ export const createBabySchema = z.object({
     .transform((v) => (v && v.length > 0 ? v : null)),
   sex: z
     .union([babySexSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  whoReferenceSex: z
+    .union([whoReferenceSexSchema, z.literal("")])
     .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
@@ -377,9 +384,193 @@ const isoDateOnlySchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data válida (AAAA-MM-DD).");
 
+const timeHmSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, "Informe um horário válido (HH:mm).");
+
+export const brazilianUfSchema = z.enum([
+  "AC",
+  "AL",
+  "AP",
+  "AM",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MT",
+  "MS",
+  "MG",
+  "PA",
+  "PB",
+  "PR",
+  "PE",
+  "PI",
+  "RJ",
+  "RN",
+  "RS",
+  "RO",
+  "RR",
+  "SC",
+  "SP",
+  "SE",
+  "TO",
+]);
+
+export const deliveryTypeSchema = z.enum([
+  "vaginal_spontaneous",
+  "vaginal_forceps",
+  "vaginal_vacuum",
+  "cesarean",
+  "other",
+  "not_informed",
+]);
+
+export const heightMeasurementMethodSchema = z.enum([
+  "recumbent_length",
+  "standing_height",
+]);
+
+export const doctorSchema = z.object({
+  familyId: uuidSchema,
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Informe o nome completo do médico.")
+    .max(120, "Nome do médico limitado a 120 caracteres."),
+  crmNumber: z
+    .string()
+    .trim()
+    .min(2, "Informe o número do CRM.")
+    .max(20, "CRM limitado a 20 caracteres.")
+    .regex(
+      /^[0-9A-Za-z.\-/ ]+$/,
+      "CRM deve conter apenas números, letras ou separadores simples.",
+    )
+    .transform((v) => v.toUpperCase()),
+  crmState: brazilianUfSchema,
+  phone: optionalTrimmedText(30, "Telefone"),
+  email: z
+    .union([
+      z
+        .string()
+        .trim()
+        .email("Informe um e-mail válido para o médico.")
+        .max(120, "E-mail limitado a 120 caracteres."),
+      z.literal(""),
+    ])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v.toLowerCase() : null)),
+  specialty: optionalTrimmedText(80, "Especialidade"),
+  clinicName: optionalTrimmedText(140, "Clínica / local"),
+  notes: optionalTrimmedText(500, "Observações"),
+});
+
+export const babyBirthDetailsSchema = z
+  .object({
+    familyId: uuidSchema,
+    babyId: uuidSchema,
+    birthDate: z
+      .union([isoDateOnlySchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    birthTime: z
+      .union([timeHmSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.slice(0, 5) : null)),
+    apgar1Min: z
+      .number()
+      .int("Apgar 1º minuto deve ser um número inteiro.")
+      .min(0, "Apgar 1º minuto deve estar entre 0 e 10.")
+      .max(10, "Apgar 1º minuto deve estar entre 0 e 10.")
+      .nullable()
+      .optional(),
+    apgar5Min: z
+      .number()
+      .int("Apgar 5º minuto deve ser um número inteiro.")
+      .min(0, "Apgar 5º minuto deve estar entre 0 e 10.")
+      .max(10, "Apgar 5º minuto deve estar entre 0 e 10.")
+      .nullable()
+      .optional(),
+    birthWeightGrams: z
+      .number()
+      .int("Peso ao nascer em gramas deve ser inteiro.")
+      .positive("O peso ao nascer deve ser maior que zero.")
+      .max(15000, "Peso ao nascer acima do limite aceito (15.000 g).")
+      .nullable()
+      .optional(),
+    birthLengthCm: z
+      .number()
+      .positive("O comprimento ao nascer deve ser maior que zero.")
+      .max(100, "Comprimento ao nascer acima do limite aceito (100 cm).")
+      .nullable()
+      .optional(),
+    birthHeadCircumferenceCm: z
+      .number()
+      .positive("O perímetro cefálico ao nascer deve ser maior que zero.")
+      .max(60, "Perímetro cefálico ao nascer acima do limite aceito (60 cm).")
+      .nullable()
+      .optional(),
+    deliveryType: z
+      .union([deliveryTypeSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    hospitalDischargeDate: z
+      .union([isoDateOnlySchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    dischargeWeightGrams: z
+      .number()
+      .int("Peso na alta em gramas deve ser inteiro.")
+      .positive("O peso na alta deve ser maior que zero.")
+      .max(15000, "Peso na alta acima do limite aceito (15.000 g).")
+      .nullable()
+      .optional(),
+    isPremature: z.boolean().nullable().optional(),
+    gestationalAgeWeeks: z
+      .number()
+      .int("Semanas de idade gestacional deve ser inteiro.")
+      .min(20, "Idade gestacional mínima aceita: 20 semanas.")
+      .max(44, "Idade gestacional máxima aceita: 44 semanas.")
+      .nullable()
+      .optional(),
+    gestationalAgeDays: z
+      .number()
+      .int("Dias de idade gestacional deve ser inteiro.")
+      .min(0, "Dias de idade gestacional devem estar entre 0 e 6.")
+      .max(6, "Dias de idade gestacional devem estar entre 0 e 6.")
+      .nullable()
+      .optional(),
+    notes: optionalTrimmedText(500, "Observações do nascimento"),
+  })
+  .refine(
+    (data) => {
+      if (!data.hospitalDischargeDate || !data.birthDate) {
+        return true;
+      }
+      return data.hospitalDischargeDate >= data.birthDate;
+    },
+    {
+      message:
+        "A data da alta hospitalar não pode ser anterior à data de nascimento do bebê.",
+      path: ["hospitalDischargeDate"],
+    },
+  );
+
 export const createAppointmentSchema = z.object({
   familyId: uuidSchema,
   babyId: uuidSchema,
+  doctorId: z
+    .union([uuidSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   title: z
     .string()
     .trim()
@@ -414,6 +605,11 @@ export const createGrowthMeasurementSchema = z
     familyId: uuidSchema,
     babyId: uuidSchema,
     measuredOn: isoDateOnlySchema,
+    measuredTime: z
+      .union([timeHmSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.slice(0, 5) : null)),
     weightKg: z
       .number()
       .positive("O peso deve ser maior que zero.")
@@ -426,12 +622,27 @@ export const createGrowthMeasurementSchema = z
       .max(200, "Altura acima do limite aceito (200 cm).")
       .nullable()
       .optional(),
+    heightMeasurementMethod: z
+      .union([heightMeasurementMethodSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
     headCircumferenceCm: z
       .number()
       .positive("O perímetro cefálico deve ser maior que zero.")
       .max(80, "Perímetro cefálico acima do limite aceito (80 cm).")
       .nullable()
       .optional(),
+    appointmentId: z
+      .union([uuidSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    doctorId: z
+      .union([uuidSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
     notes: optionalTrimmedText(500, "Observações"),
     idempotencyKey: uuidSchema,
   })

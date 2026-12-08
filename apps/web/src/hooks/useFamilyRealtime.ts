@@ -104,6 +104,26 @@ export function useFamilyRealtime(
           filter: `family_id=eq.${familyId}`,
         },
         triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "doctors",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "baby_birth_details",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
       );
 
     if (userId) {
