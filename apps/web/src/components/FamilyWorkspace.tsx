@@ -43,6 +43,7 @@ import {
   type NotificationRecord,
   type ProfileRecord,
   type TimelineEventRecord,
+  type VaccinationReminderPreferencesRecord,
 } from "@babycare/types";
 import {
   BRAZILIAN_TIMEZONES,
@@ -102,6 +103,7 @@ interface FamilyWorkspaceProps {
   doctors?: DoctorRecord[];
   appointments?: BabyAppointmentRecord[];
   vaccines?: BabyVaccineRecord[];
+  vaccinationReminderPreferences?: VaccinationReminderPreferencesRecord | null;
   growthMeasurements?: BabyGrowthMeasurementRecord[];
   members: FamilyMemberRecord[];
   invitations: FamilyInvitationRecord[];
@@ -931,9 +933,14 @@ export function FamilyWorkspace({
                   {effectiveHealthSubTab === "vaccines" &&
                     canViewHealthNotes && (
                       <VaccinesSection
+                        key={selectedBaby.id}
                         familyId={activeMembership.family.id}
                         babyId={selectedBaby.id}
                         babyName={selectedBaby.nickname || selectedBaby.name}
+                        babyBirthDate={selectedBaby.birth_date}
+                        preferredVaccineSchedule={
+                          selectedBaby.preferred_vaccine_schedule ?? "pni"
+                        }
                         userId={userId}
                         timeZone={displayTimezone}
                         isAdmin={isAdmin}
@@ -947,7 +954,12 @@ export function FamilyWorkspace({
                         canEditAny={
                           activeMembership.permissions.canEditAnyEvent
                         }
+                        doctors={doctors}
                         vaccines={vaccines}
+                        onOpenBabyProfile={() => {
+                          setActiveNav("more");
+                          setFamilySubTab("babies");
+                        }}
                         onFeedback={handleFeedback}
                       />
                     )}

@@ -7,6 +7,7 @@ import {
   type BabyBirthDetailsRecord,
   type BabyGrowthMeasurementRecord,
   type BabyRecord,
+  type BabyVaccineAttachmentRecord,
   type BabyVaccineRecord,
   type DiaperDetailView,
   type DoctorRecord,
@@ -27,6 +28,13 @@ import {
   type ProfileRecord,
   type SleepDetailView,
   type TimelineEventRecord,
+  type VaccinationReminderPreferencesRecord,
+  type VaccineAttachmentKind,
+  type VaccineDoseCode,
+  type VaccineLocationType,
+  type VaccineRecordOrigin,
+  type VaccineScheduleSource,
+  type VaccineVerificationStatus,
 } from "@babycare/types";
 import { DEFAULT_FAMILY_TIMEZONE } from "@babycare/validation";
 import {
@@ -134,6 +142,8 @@ export default async function AppPage({ searchParams }: AppPageProps) {
   let auditLogs: AuditLogRecord[] = [];
   let notifications: NotificationRecord[] = [];
   let notificationPreferences: NotificationPreferencesRecord | null = null;
+  let vaccinationReminderPreferences: VaccinationReminderPreferencesRecord | null =
+    null;
 
   if (selectedMembership) {
     const famId = selectedMembership.family.id;
@@ -143,7 +153,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("babies")
           .select(
-            "id, family_id, name, nickname, birth_date, sex, who_reference_sex, allergies, health_notes, avatar_storage_path, notes, archived_at, created_by, created_at, updated_at",
+            "id, family_id, name, nickname, birth_date, sex, who_reference_sex, preferred_vaccine_schedule, allergies, health_notes, avatar_storage_path, notes, archived_at, created_by, created_at, updated_at",
           )
           .eq("family_id", famId)
           .order("created_at", { ascending: true }),
@@ -244,7 +254,14 @@ export default async function AppPage({ searchParams }: AppPageProps) {
     }
 
     if (selectedBabyId) {
-      const [eventsRes, apptsRes, vaccinesRes, growthRes] = await Promise.all([
+      const [
+        eventsRes,
+        apptsRes,
+        vaccinesRes,
+        vaccineAttachmentsRes,
+        vaccReminderPrefsRes,
+        growthRes,
+      ] = await Promise.all([
         supabase
           .from("baby_events")
           .select(
@@ -268,13 +285,32 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_vaccines")
           .select(
-            "id, family_id, baby_id, vaccine_name, administered_on, dose_label, clinic_or_location, lot_number, receipt_storage_path, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_vaccines_created_by_fkey(id, full_name)",
+            "id, family_id, baby_id, vaccine_name, vaccine_code, dose_code, schedule_source, schedule_version, administered_on, administered_time, dose_label, manufacturer, location_type, clinic_or_location, lot_number, doctor_id, professional_name, administration_route, anatomical_site, adverse_reaction_notes, record_origin, is_historical_entry, verification_status, needs_review, review_reason, receipt_storage_path, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_vaccines_created_by_fkey(id, full_name)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
           .is("deleted_at", null)
           .order("administered_on", { ascending: false })
-          .limit(100),
+          .limit(250),
+        supabase
+          .from("baby_vaccine_attachments")
+          .select(
+            "id, family_id, baby_id, vaccine_id, storage_path, mime_type, size_bytes, attachment_kind, caption, uploaded_by, created_at",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .limit(500),
+        supabase
+          .from("vaccination_reminder_preferences")
+          .select(
+            "id, family_id, baby_id, user_id, notify_before_window, days_before_window, notify_on_window_start, notify_overdue_review, periodic_summary_enabled",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .eq("user_id", user.id)
+          .maybeSingle(),
         supabase
           .from("baby_growth_measurements")
           .select(
@@ -377,23 +413,91 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         };
       });
 
+      const attachmentsByVaccineId = new Map<
+        string,
+        BabyVaccineAttachmentRecord[]
+      >();
+      for (const attRow of vaccineAttachmentsRes.data ?? []) {
+        const storagePath = attRow.storage_path as string;
+        pathsToSign.add(storagePath);
+        const att: BabyVaccineAttachmentRecord = {
+          id: attRow.id as string,
+          family_id: attRow.family_id as string,
+          baby_id: attRow.baby_id as string,
+          vaccine_id: attRow.vaccine_id as string,
+          storage_path: storagePath,
+          signed_url: null,
+          mime_type: attRow.mime_type as string,
+          size_bytes: Number(attRow.size_bytes),
+          attachment_kind: attRow.attachment_kind as VaccineAttachmentKind,
+          caption: (attRow.caption as string | null) ?? null,
+          uploaded_by: attRow.uploaded_by as string,
+          created_at: attRow.created_at as string,
+        };
+        const existing = attachmentsByVaccineId.get(att.vaccine_id);
+        if (existing) {
+          existing.push(att);
+        } else {
+          attachmentsByVaccineId.set(att.vaccine_id, [att]);
+        }
+      }
+
+      vaccinationReminderPreferences =
+        (vaccReminderPrefsRes.data as VaccinationReminderPreferencesRecord | null) ??
+        null;
+
       vaccines = (vaccinesRes.data ?? []).map((row) => {
         const author = firstOrNull(row.author);
         const receiptPath = (row.receipt_storage_path as string | null) ?? null;
         if (receiptPath) {
           pathsToSign.add(receiptPath);
         }
+        const docId = (row.doctor_id as string | null) ?? null;
+        const linkedDoc = docId ? (doctorById.get(docId) ?? null) : null;
+        const vaccineId = row.id as string;
         return {
-          id: row.id as string,
+          id: vaccineId,
           family_id: row.family_id as string,
           baby_id: row.baby_id as string,
           vaccine_name: row.vaccine_name as string,
+          vaccine_code: (row.vaccine_code as string | null) ?? null,
+          dose_code: (row.dose_code as VaccineDoseCode | null) ?? null,
+          schedule_source:
+            (row.schedule_source as VaccineScheduleSource | "other" | null) ??
+            null,
+          schedule_version: (row.schedule_version as string | null) ?? null,
           administered_on: row.administered_on as string,
+          administered_time: (row.administered_time as string | null) ?? null,
           dose_label: (row.dose_label as string | null) ?? null,
+          manufacturer: (row.manufacturer as string | null) ?? null,
+          location_type:
+            (row.location_type as VaccineLocationType | null) ?? null,
           clinic_or_location: (row.clinic_or_location as string | null) ?? null,
           lot_number: (row.lot_number as string | null) ?? null,
+          doctor_id: docId,
+          doctor_label: linkedDoc
+            ? linkedDoc.crm_number && linkedDoc.crm_state
+              ? `${linkedDoc.full_name} · CRM ${linkedDoc.crm_number}/${linkedDoc.crm_state}`
+              : linkedDoc.full_name
+            : null,
+          professional_name: (row.professional_name as string | null) ?? null,
+          administration_route:
+            (row.administration_route as string | null) ?? null,
+          anatomical_site: (row.anatomical_site as string | null) ?? null,
+          adverse_reaction_notes:
+            (row.adverse_reaction_notes as string | null) ?? null,
+          record_origin:
+            (row.record_origin as VaccineRecordOrigin | undefined) ??
+            "manual_family",
+          is_historical_entry: Boolean(row.is_historical_entry),
+          verification_status:
+            (row.verification_status as VaccineVerificationStatus | undefined) ??
+            "family_reported",
+          needs_review: Boolean(row.needs_review),
+          review_reason: (row.review_reason as string | null) ?? null,
           receipt_storage_path: receiptPath,
           receipt_signed_url: null,
+          attachments: attachmentsByVaccineId.get(vaccineId) ?? [],
           notes: (row.notes as string | null) ?? null,
           created_by: row.created_by as string,
           author_name: String(author?.full_name || "Responsável"),
@@ -484,6 +588,10 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         receipt_signed_url: v.receipt_storage_path
           ? (signedByPath.get(v.receipt_storage_path) ?? null)
           : null,
+        attachments: (v.attachments ?? []).map((att) => ({
+          ...att,
+          signed_url: signedByPath.get(att.storage_path) ?? null,
+        })),
       }));
     }
 
@@ -550,6 +658,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       doctors={doctors}
       appointments={appointments}
       vaccines={vaccines}
+      vaccinationReminderPreferences={vaccinationReminderPreferences}
       growthMeasurements={growthMeasurements}
       members={members}
       invitations={invitations}

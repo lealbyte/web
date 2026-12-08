@@ -20,6 +20,7 @@ import {
   signUpSchema,
   sleepWindowSchema,
   updateNotificationPreferencesSchema,
+  vaccinationReminderPreferencesSchema,
 } from "./index";
 
 describe("@babycare/validation", () => {
@@ -428,6 +429,84 @@ describe("@babycare/validation", () => {
         babyId,
         birthDate: "2026-06-15",
         hospitalDischargeDate: "2026-06-14",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("valida aplicação de vacina estruturada (PNI/SBIm, doses históricas) e preferências de lembrete", () => {
+    const familyId = "11111111-1111-4111-8111-111111111111";
+    const babyId = "22222222-2222-4222-8222-222222222222";
+    const doctorId = "44444444-4444-4444-8444-444444444444";
+    const idempotencyKey = "33333333-3333-4333-8333-333333333333";
+
+    const parsed = createVaccineSchema.safeParse({
+      familyId,
+      babyId,
+      vaccineCode: "pneumo_20",
+      vaccineName: "Pneumocócica conjugada 20-valente (VPC20)",
+      administeredOn: "2025-11-20",
+      administeredTime: "10:15",
+      doseCode: "dose_1",
+      doseLabel: "1ª dose",
+      scheduleSource: "sbim",
+      scheduleVersion: "SBIm Criança 2026/2027",
+      manufacturer: "Pfizer",
+      locationType: "private_clinic",
+      clinicOrLocation: "Clínica VacinaKids",
+      lotNumber: "PF2026Z",
+      doctorId,
+      professionalName: "Enf. Marina",
+      administrationRoute: "Intramuscular (IM)",
+      anatomicalSite: "Vasto lateral da coxa esquerda",
+      adverseReactionNotes: "Leve sensibilidade local",
+      recordOrigin: "physical_card",
+      isHistoricalEntry: true,
+      verificationStatus: "receipt_attached",
+      needsReview: false,
+      notes: "Dose transcrita da caderneta física anterior à conta.",
+      idempotencyKey,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.isHistoricalEntry).toBe(true);
+      expect(parsed.data.doseCode).toBe("dose_1");
+      expect(parsed.data.administeredTime).toBe("10:15");
+    }
+
+    // Horário inválido deve ser rejeitado
+    expect(
+      createVaccineSchema.safeParse({
+        familyId,
+        babyId,
+        vaccineName: "BCG",
+        administeredOn: "2026-06-16",
+        administeredTime: "25:99",
+        idempotencyKey,
+      }).success,
+    ).toBe(false);
+
+    // Preferências de lembretes válidas e inválidas
+    expect(
+      vaccinationReminderPreferencesSchema.safeParse({
+        familyId,
+        babyId,
+        notifyBeforeWindow: true,
+        daysBeforeWindow: 7,
+        notifyOnWindowStart: true,
+        notifyOverdueReview: true,
+        periodicSummaryEnabled: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      vaccinationReminderPreferencesSchema.safeParse({
+        familyId,
+        babyId,
+        notifyBeforeWindow: true,
+        daysBeforeWindow: 45,
+        notifyOnWindowStart: true,
+        notifyOverdueReview: true,
+        periodicSummaryEnabled: false,
       }).success,
     ).toBe(false);
   });

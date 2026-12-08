@@ -124,6 +124,26 @@ export function useFamilyRealtime(
           filter: `family_id=eq.${familyId}`,
         },
         triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "baby_vaccine_attachments",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "vaccination_reminder_preferences",
+          filter: `family_id=eq.${familyId}`,
+        },
+        triggerRefresh,
       );
 
     if (userId) {

@@ -610,20 +610,109 @@ export const createAppointmentSchema = z.object({
   idempotencyKey: uuidSchema,
 });
 
+export const vaccineScheduleSourceSchema = z.enum(["pni", "sbim"]);
+
+export const vaccineDoseCodeSchema = z.enum([
+  "unique",
+  "dose_0",
+  "dose_1",
+  "dose_2",
+  "dose_3",
+  "booster_1",
+  "booster_2",
+  "annual",
+  "additional_other",
+]);
+
+export const vaccineLocationTypeSchema = z.enum([
+  "ubs",
+  "private_clinic",
+  "hospital",
+  "campaign",
+  "other",
+]);
+
+export const vaccineRecordOriginSchema = z.enum([
+  "physical_card",
+  "official_document",
+  "family_report",
+  "manual_family",
+  "other",
+]);
+
+export const vaccineVerificationStatusSchema = z.enum([
+  "family_reported",
+  "receipt_attached",
+  "professional_verified",
+]);
+
 export const createVaccineSchema = z.object({
   familyId: uuidSchema,
   babyId: uuidSchema,
+  vaccineCode: optionalTrimmedText(60, "Código da vacina"),
   vaccineName: z
     .string()
     .trim()
     .min(2, "Informe o nome da vacina.")
     .max(120, "Nome da vacina limitado a 120 caracteres."),
   administeredOn: isoDateOnlySchema,
+  administeredTime: z
+    .union([timeHmSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v.slice(0, 5) : null)),
+  doseCode: z
+    .union([vaccineDoseCodeSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   doseLabel: optionalTrimmedText(60, "Dose"),
+  scheduleSource: z
+    .union([z.enum(["pni", "sbim", "other"]), z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  scheduleVersion: optionalTrimmedText(80, "Versão do calendário"),
+  manufacturer: optionalTrimmedText(100, "Fabricante"),
+  locationType: z
+    .union([vaccineLocationTypeSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   clinicOrLocation: optionalTrimmedText(120, "Local / clínica"),
   lotNumber: optionalTrimmedText(60, "Lote"),
+  doctorId: z
+    .union([uuidSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  professionalName: optionalTrimmedText(120, "Profissional"),
+  administrationRoute: optionalTrimmedText(60, "Via de administração"),
+  anatomicalSite: optionalTrimmedText(80, "Local anatômico"),
+  adverseReactionNotes: optionalTrimmedText(500, "Reações observadas"),
+  recordOrigin: vaccineRecordOriginSchema.optional().default("manual_family"),
+  isHistoricalEntry: z.boolean().optional().default(false),
+  verificationStatus: vaccineVerificationStatusSchema
+    .optional()
+    .default("family_reported"),
+  needsReview: z.boolean().optional().default(false),
+  reviewReason: optionalTrimmedText(300, "Motivo da revisão"),
   notes: optionalTrimmedText(500, "Observações"),
   idempotencyKey: uuidSchema,
+});
+
+export const vaccinationReminderPreferencesSchema = z.object({
+  familyId: uuidSchema,
+  babyId: uuidSchema,
+  notifyBeforeWindow: z.boolean(),
+  daysBeforeWindow: z
+    .number()
+    .int("Antecedência em dias deve ser um número inteiro.")
+    .min(1, "Antecedência mínima: 1 dia.")
+    .max(30, "Antecedência máxima: 30 dias."),
+  notifyOnWindowStart: z.boolean(),
+  notifyOverdueReview: z.boolean(),
+  periodicSummaryEnabled: z.boolean(),
 });
 
 export const createGrowthMeasurementSchema = z
