@@ -215,6 +215,7 @@ export interface BabyRecord {
   birth_date: string | null;
   sex?: BabySex | null;
   who_reference_sex?: WhoReferenceSex | null;
+  preferred_vaccine_schedule?: VaccineScheduleSource | null;
   birth_details?: BabyBirthDetailsRecord | null;
   allergies?: string | null;
   health_notes?: string | null;
@@ -550,17 +551,150 @@ export interface BabyAppointmentRecord {
   updated_at: string;
 }
 
+export type VaccineScheduleSource = "pni" | "sbim";
+
+export const VACCINE_SCHEDULE_LABELS_PT_BR: Record<VaccineScheduleSource, string> = {
+  pni: "PNI — Ministério da Saúde",
+  sbim: "SBIm",
+};
+
+export type VaccineDoseCode =
+  | "unique"
+  | "dose_0"
+  | "dose_1"
+  | "dose_2"
+  | "dose_3"
+  | "booster_1"
+  | "booster_2"
+  | "annual"
+  | "additional_other";
+
+export const VACCINE_DOSE_LABELS_PT_BR: Record<VaccineDoseCode, string> = {
+  unique: "Dose única",
+  dose_0: "Dose zero (extra)",
+  dose_1: "1ª dose",
+  dose_2: "2ª dose",
+  dose_3: "3ª dose",
+  booster_1: "1º reforço",
+  booster_2: "2º reforço",
+  annual: "Dose anual",
+  additional_other: "Dose adicional / outra",
+};
+
+export type VaccineLocationType =
+  | "ubs"
+  | "private_clinic"
+  | "hospital"
+  | "campaign"
+  | "other";
+
+export const VACCINE_LOCATION_TYPE_LABELS_PT_BR: Record<
+  VaccineLocationType,
+  string
+> = {
+  ubs: "UBS / Posto de saúde (SUS)",
+  private_clinic: "Clínica privada",
+  hospital: "Hospital / Maternidade",
+  campaign: "Campanha de vacinação",
+  other: "Outro local",
+};
+
+export type VaccineRecordOrigin =
+  | "physical_card"
+  | "official_document"
+  | "family_report"
+  | "manual_family"
+  | "other";
+
+export const VACCINE_RECORD_ORIGIN_LABELS_PT_BR: Record<
+  VaccineRecordOrigin,
+  string
+> = {
+  physical_card: "Carteirinha física",
+  official_document: "Documento / comprovante oficial",
+  family_report: "Relato do responsável",
+  manual_family: "Registro no dia da aplicação",
+  other: "Outra origem",
+};
+
+export type VaccineVerificationStatus =
+  | "family_reported"
+  | "receipt_attached"
+  | "professional_verified";
+
+export const VACCINE_VERIFICATION_LABELS_PT_BR: Record<
+  VaccineVerificationStatus,
+  string
+> = {
+  family_reported: "Informado pela família",
+  receipt_attached: "Comprovante anexado",
+  professional_verified: "Conferido por profissional",
+};
+
+export type VaccineAttachmentKind =
+  | "receipt"
+  | "card_photo"
+  | "label"
+  | "declaration"
+  | "other";
+
+export interface BabyVaccineAttachmentRecord {
+  id: string;
+  family_id: string;
+  baby_id: string;
+  vaccine_id: string;
+  storage_path: string;
+  signed_url?: string | null;
+  mime_type: string;
+  size_bytes: number;
+  attachment_kind: VaccineAttachmentKind;
+  caption: string | null;
+  uploaded_by: string;
+  created_at: string;
+}
+
+export interface VaccinationReminderPreferencesRecord {
+  id?: string;
+  family_id: string;
+  baby_id: string;
+  user_id: string;
+  notify_before_window: boolean;
+  days_before_window: number;
+  notify_on_window_start: boolean;
+  notify_overdue_review: boolean;
+  periodic_summary_enabled: boolean;
+}
+
 export interface BabyVaccineRecord {
   id: string;
   family_id: string;
   baby_id: string;
   vaccine_name: string;
+  vaccine_code?: string | null;
+  dose_code?: VaccineDoseCode | null;
+  schedule_source?: VaccineScheduleSource | "other" | null;
+  schedule_version?: string | null;
   administered_on: string;
+  administered_time?: string | null;
   dose_label: string | null;
+  manufacturer?: string | null;
+  location_type?: VaccineLocationType | null;
   clinic_or_location: string | null;
   lot_number: string | null;
+  doctor_id?: string | null;
+  doctor_label?: string | null;
+  professional_name?: string | null;
+  administration_route?: string | null;
+  anatomical_site?: string | null;
+  adverse_reaction_notes?: string | null;
+  record_origin?: VaccineRecordOrigin;
+  is_historical_entry?: boolean;
+  verification_status?: VaccineVerificationStatus;
+  needs_review?: boolean;
+  review_reason?: string | null;
   receipt_storage_path: string | null;
   receipt_signed_url?: string | null;
+  attachments?: BabyVaccineAttachmentRecord[];
   notes: string | null;
   created_by: string;
   author_name: string;

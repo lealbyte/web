@@ -4,9 +4,11 @@ import {
   Baby,
   Bell,
   Calendar,
+  ChartNoAxesCombined,
   ClipboardList,
   Clock,
   Download,
+  HeartPulse,
   Images,
   Lock,
   Plus,
@@ -267,20 +269,28 @@ export function FamilyWorkspace({
     }
   }
 
+  const canViewHealthNotes = Boolean(
+    isAdmin || activeMembership?.permissions.canViewHealthNotes,
+  );
+
   const [activeNav, setActiveNav] = useState<PrimaryNavTab>(
     selectedBaby ? "home" : "more",
   );
 
+  const [healthSubTab, setHealthSubTab] = useState<
+    "vaccines" | "growth" | "appointments" | "doctors"
+  >(canViewHealthNotes ? "vaccines" : "appointments");
+
+  const effectiveHealthSubTab =
+    !canViewHealthNotes &&
+    (healthSubTab === "vaccines" ||
+      healthSubTab === "growth" ||
+      healthSubTab === "doctors")
+      ? "appointments"
+      : healthSubTab;
+
   const [familySubTab, setFamilySubTab] = useState<
-    | "babies"
-    | "members"
-    | "doctors"
-    | "appointments"
-    | "vaccines"
-    | "growth"
-    | "handoff"
-    | "audit"
-    | "profile"
+    "babies" | "members" | "handoff" | "audit" | "profile"
   >(selectedBaby ? "members" : activeMembership ? "babies" : "members");
 
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
@@ -794,6 +804,225 @@ export function FamilyWorkspace({
           />
         ))}
 
+      {/* 3. SAÚDE — Vacinas, Crescimento, Consultas e Médicos */}
+      {activeNav === "health" &&
+        (activeMembership ? (
+          <div className="space-y-5">
+            <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F3EEFF] text-[#7C3AED]"
+                  >
+                    <HeartPulse className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h1 className="text-lg font-extrabold text-[#172554]">
+                      Saúde
+                    </h1>
+                    <p className="text-xs text-[#64748B]">
+                      {selectedBaby
+                        ? `Vacinas, crescimento, consultas e médicos de ${selectedBaby.nickname || selectedBaby.name}.`
+                        : "Acompanhamento de saúde e rede médica da família."}
+                    </p>
+                  </div>
+                </div>
+                {selectedBaby && (
+                  <span className="rounded-full border border-[#DDD6FE] bg-[#FAF8FF] px-3 py-1 text-[11px] font-bold text-[#6D28D9]">
+                    Bebê selecionado: {selectedBaby.nickname || selectedBaby.name}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {canViewHealthNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setHealthSubTab("vaccines")}
+                    className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                      effectiveHealthSubTab === "vaccines"
+                        ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs"
+                        : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                    }`}
+                  >
+                    <Syringe aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      Vacinas ({vaccines.length})
+                    </span>
+                  </button>
+                )}
+
+                {canViewHealthNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setHealthSubTab("growth")}
+                    className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                      effectiveHealthSubTab === "growth"
+                        ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs"
+                        : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                    }`}
+                  >
+                    <TrendingUp
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0"
+                    />
+                    <span className="truncate">
+                      Crescimento ({growthMeasurements.length})
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setHealthSubTab("appointments")}
+                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                    effectiveHealthSubTab === "appointments"
+                      ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs"
+                      : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                  }`}
+                >
+                  <Calendar aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    Consultas ({appointments.length})
+                  </span>
+                </button>
+
+                {canViewHealthNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setHealthSubTab("doctors")}
+                    className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                      effectiveHealthSubTab === "doctors"
+                        ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs"
+                        : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
+                    }`}
+                  >
+                    <Stethoscope
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0"
+                    />
+                    <span className="truncate">
+                      Médicos ({doctors.filter((d) => d.is_active).length})
+                    </span>
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {/* Sub-aba Médicos (escopo da família) */}
+            {effectiveHealthSubTab === "doctors" && canViewHealthNotes && (
+              <DoctorsSection
+                familyId={activeMembership.family.id}
+                userId={userId}
+                isAdmin={isAdmin}
+                canCreate={activeMembership.permissions.canCreateEvents}
+                canEditOwn={activeMembership.permissions.canEditOwnEvents}
+                canEditAny={activeMembership.permissions.canEditAnyEvent}
+                doctors={doctors}
+                onFeedback={handleFeedback}
+              />
+            )}
+
+            {/* Sub-abas por bebê: Vacinas, Crescimento e Consultas */}
+            {effectiveHealthSubTab !== "doctors" &&
+              (selectedBaby ? (
+                <>
+                  {effectiveHealthSubTab === "vaccines" &&
+                    canViewHealthNotes && (
+                      <VaccinesSection
+                        familyId={activeMembership.family.id}
+                        babyId={selectedBaby.id}
+                        babyName={selectedBaby.nickname || selectedBaby.name}
+                        userId={userId}
+                        timeZone={displayTimezone}
+                        isAdmin={isAdmin}
+                        canCreate={activeMembership.permissions.canCreateEvents}
+                        canUploadPhotos={
+                          isAdmin || activeMembership.permissions.canUploadPhotos
+                        }
+                        canEditOwn={
+                          activeMembership.permissions.canEditOwnEvents
+                        }
+                        canEditAny={
+                          activeMembership.permissions.canEditAnyEvent
+                        }
+                        vaccines={vaccines}
+                        onFeedback={handleFeedback}
+                      />
+                    )}
+
+                  {effectiveHealthSubTab === "growth" && canViewHealthNotes && (
+                    <GrowthSection
+                      familyId={activeMembership.family.id}
+                      babyId={selectedBaby.id}
+                      babyName={selectedBaby.nickname || selectedBaby.name}
+                      babyBirthDate={selectedBaby.birth_date}
+                      whoReferenceSex={selectedBaby.who_reference_sex ?? null}
+                      userId={userId}
+                      timeZone={displayTimezone}
+                      isAdmin={isAdmin}
+                      canCreate={activeMembership.permissions.canCreateEvents}
+                      canEditOwn={activeMembership.permissions.canEditOwnEvents}
+                      canEditAny={activeMembership.permissions.canEditAnyEvent}
+                      appointments={appointments}
+                      doctors={doctors}
+                      measurements={growthMeasurements}
+                      onOpenBabyProfile={() => {
+                        setActiveNav("more");
+                        setFamilySubTab("babies");
+                      }}
+                      onFeedback={handleFeedback}
+                    />
+                  )}
+
+                  {effectiveHealthSubTab === "appointments" && (
+                    <AppointmentsSection
+                      familyId={activeMembership.family.id}
+                      babyId={selectedBaby.id}
+                      babyName={selectedBaby.nickname || selectedBaby.name}
+                      userId={userId}
+                      timeZone={displayTimezone}
+                      isAdmin={isAdmin}
+                      canCreate={activeMembership.permissions.canCreateEvents}
+                      canEditOwn={activeMembership.permissions.canEditOwnEvents}
+                      canEditAny={activeMembership.permissions.canEditAnyEvent}
+                      canManageDoctors={Boolean(
+                        isAdmin ||
+                          (activeMembership.permissions.canCreateEvents &&
+                            activeMembership.permissions.canViewHealthNotes),
+                      )}
+                      doctors={doctors}
+                      appointments={appointments}
+                      onFeedback={handleFeedback}
+                    />
+                  )}
+                </>
+              ) : (
+                <EmptyState
+                  title="Selecione ou cadastre um bebê"
+                  description="Vacinas, crescimento e consultas são organizados individualmente para cada bebê autorizado."
+                  icon={<Baby aria-hidden="true" className="h-6 w-6" />}
+                  actionLabel="Ir para Bebês"
+                  onAction={() => {
+                    setActiveNav("more");
+                    setFamilySubTab("babies");
+                  }}
+                />
+              ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="Crie ou selecione uma família"
+            description="Os registros de saúde ficam protegidos e isolados dentro de cada família."
+            actionLabel="Ir para Família"
+            onAction={() => {
+              setActiveNav("more");
+              setFamilySubTab("members");
+            }}
+          />
+        ))}
+
       {/* 4. RELATÓRIOS — Tela 17 (Hoje / Semana / Mês com gráficos SVG acessíveis) */}
       {activeNav === "reports" &&
         activeMembership &&
@@ -827,11 +1056,24 @@ export function FamilyWorkspace({
                   Mais e Configurações
                 </h1>
                 <p className="text-xs text-[#64748B]">
-                  Bebês, família, fotos privadas, passagem de turno, notificações
-                  e LGPD.
+                  Relatórios, bebês, família, fotos privadas, passagem de turno,
+                  notificações e LGPD.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                {activeMembership && selectedBaby && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav("reports")}
+                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#7C3AED] bg-[#7C3AED] px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#6D28D9]"
+                  >
+                    <ChartNoAxesCombined
+                      aria-hidden="true"
+                      className="h-4 w-4"
+                    />
+                    <span>Relatórios</span>
+                  </button>
+                )}
                 {activeMembership && selectedBaby && (
                   <button
                     type="button"
@@ -887,7 +1129,7 @@ export function FamilyWorkspace({
             </div>
 
             {/* Sub-abas da central Mais (somente funcionalidades reais liberadas) */}
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {activeMembership && (
                 <button
                   type="button"
@@ -915,71 +1157,6 @@ export function FamilyWorkspace({
                 <Users aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <span className="truncate">Família</span>
               </button>
-
-              {activeMembership &&
-                (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
-                  <button
-                    type="button"
-                    onClick={() => setFamilySubTab("doctors")}
-                    className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
-                      familySubTab === "doctors"
-                        ? "border-[#7C3AED] bg-[#7C3AED] text-white"
-                        : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
-                    }`}
-                  >
-                    <Stethoscope aria-hidden="true" className="h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      Médicos ({doctors.filter((d) => d.is_active).length})
-                    </span>
-                  </button>
-                )}
-
-              {activeMembership && selectedBaby && (
-                <button
-                  type="button"
-                  onClick={() => setFamilySubTab("appointments")}
-                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
-                    familySubTab === "appointments"
-                      ? "border-[#7C3AED] bg-[#7C3AED] text-white"
-                      : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
-                  }`}
-                >
-                  <Calendar aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Consultas ({appointments.length})</span>
-                </button>
-              )}
-
-              {activeMembership &&
-                selectedBaby &&
-                (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setFamilySubTab("vaccines")}
-                      className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
-                        familySubTab === "vaccines"
-                          ? "border-[#7C3AED] bg-[#7C3AED] text-white"
-                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
-                      }`}
-                    >
-                      <Syringe aria-hidden="true" className="h-4 w-4 shrink-0" />
-                      <span className="truncate">Vacinas ({vaccines.length})</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFamilySubTab("growth")}
-                      className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
-                        familySubTab === "growth"
-                          ? "border-[#7C3AED] bg-[#7C3AED] text-white"
-                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#172554] hover:border-[#A78BFA]"
-                      }`}
-                    >
-                      <TrendingUp aria-hidden="true" className="h-4 w-4 shrink-0" />
-                      <span className="truncate">Crescimento</span>
-                    </button>
-                  </>
-                )}
 
               {activeMembership && selectedBaby && (
                 <button
@@ -1025,93 +1202,6 @@ export function FamilyWorkspace({
               </button>
             </div>
           </section>
-
-          {/* Cadastro de Médicos dentro de Mais */}
-          {familySubTab === "doctors" &&
-            activeMembership &&
-            (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
-              <DoctorsSection
-                familyId={activeMembership.family.id}
-                userId={userId}
-                isAdmin={isAdmin}
-                canCreate={activeMembership.permissions.canCreateEvents}
-                canEditOwn={activeMembership.permissions.canEditOwnEvents}
-                canEditAny={activeMembership.permissions.canEditAnyEvent}
-                doctors={doctors}
-                onFeedback={handleFeedback}
-              />
-            )}
-
-          {/* Tela 20 — Agenda / Consultas */}
-          {familySubTab === "appointments" && activeMembership && selectedBaby && (
-            <AppointmentsSection
-              familyId={activeMembership.family.id}
-              babyId={selectedBaby.id}
-              babyName={selectedBaby.nickname || selectedBaby.name}
-              userId={userId}
-              timeZone={displayTimezone}
-              isAdmin={isAdmin}
-              canCreate={activeMembership.permissions.canCreateEvents}
-              canEditOwn={activeMembership.permissions.canEditOwnEvents}
-              canEditAny={activeMembership.permissions.canEditAnyEvent}
-              canManageDoctors={Boolean(
-                isAdmin ||
-                  (activeMembership.permissions.canCreateEvents &&
-                    activeMembership.permissions.canViewHealthNotes),
-              )}
-              doctors={doctors}
-              appointments={appointments}
-              onFeedback={handleFeedback}
-            />
-          )}
-
-          {/* Tela 21 — Vacinas */}
-          {familySubTab === "vaccines" &&
-            activeMembership &&
-            selectedBaby &&
-            (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
-              <VaccinesSection
-                familyId={activeMembership.family.id}
-                babyId={selectedBaby.id}
-                babyName={selectedBaby.nickname || selectedBaby.name}
-                userId={userId}
-                timeZone={displayTimezone}
-                isAdmin={isAdmin}
-                canCreate={activeMembership.permissions.canCreateEvents}
-                canUploadPhotos={
-                  isAdmin || activeMembership.permissions.canUploadPhotos
-                }
-                canEditOwn={activeMembership.permissions.canEditOwnEvents}
-                canEditAny={activeMembership.permissions.canEditAnyEvent}
-                vaccines={vaccines}
-                onFeedback={handleFeedback}
-              />
-            )}
-
-          {/* Tela 22 — Crescimento */}
-          {familySubTab === "growth" &&
-            activeMembership &&
-            selectedBaby &&
-            (isAdmin || activeMembership.permissions.canViewHealthNotes) && (
-              <GrowthSection
-                familyId={activeMembership.family.id}
-                babyId={selectedBaby.id}
-                babyName={selectedBaby.nickname || selectedBaby.name}
-                babyBirthDate={selectedBaby.birth_date}
-                whoReferenceSex={selectedBaby.who_reference_sex ?? null}
-                userId={userId}
-                timeZone={displayTimezone}
-                isAdmin={isAdmin}
-                canCreate={activeMembership.permissions.canCreateEvents}
-                canEditOwn={activeMembership.permissions.canEditOwnEvents}
-                canEditAny={activeMembership.permissions.canEditAnyEvent}
-                appointments={appointments}
-                doctors={doctors}
-                measurements={growthMeasurements}
-                onOpenBabyProfile={() => setFamilySubTab("babies")}
-                onFeedback={handleFeedback}
-              />
-            )}
 
           {/* Tela 24 — Passagem de turno dentro de Mais */}
           {familySubTab === "handoff" && activeMembership && selectedBaby && (

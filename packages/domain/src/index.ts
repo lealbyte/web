@@ -870,4 +870,9 @@ export function checkGrowthPlausibilityWarnings(params: {
 
 export * from "./who/manifest";
 export * from "./who/lms";
+export * from "./vaccines/manifest";
+export * from "./vaccines/catalog";
+export * from "./vaccines/schedules";
+export * from "./vaccines/engine";
+
 

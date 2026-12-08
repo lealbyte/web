@@ -2,13 +2,13 @@
 
 import {
   BookOpen,
-  ChartNoAxesCombined,
   Ellipsis,
+  HeartPulse,
   House,
   Plus,
 } from "lucide-react";
 
-export type PrimaryNavTab = "home" | "timeline" | "reports" | "more";
+export type PrimaryNavTab = "home" | "timeline" | "health" | "reports" | "more";
 
 interface BottomNavigationProps {
   activeTab: PrimaryNavTab;
@@ -19,12 +19,12 @@ interface BottomNavigationProps {
 }
 
 /**
- * Navegação inferior fixa com 5 posições (docs/DESIGN-SYSTEM-E-TELAS.md):
+ * Navegação inferior fixa com 5 posições equilibradas (Colorido Premium):
  * 1. Início (House)
  * 2. Diário (BookOpen)
  * 3. Registrar (Plus — botão central destacado que não sobrepõe conteúdo)
- * 4. Relatórios (ChartNoAxesCombined)
- * 5. Mais (Ellipsis)
+ * 4. Saúde (HeartPulse — Médicos, Consultas, Crescimento e Vacinas)
+ * 5. Mais (Ellipsis — Relatórios, Bebês, Família e Configurações)
  */
 export function BottomNavigation({
   activeTab,
@@ -98,23 +98,27 @@ export function BottomNavigation({
 
         <button
           type="button"
-          aria-current={activeTab === "reports" ? "page" : undefined}
-          onClick={() => onSelectTab("reports")}
-          className={sideBtnClass(activeTab === "reports")}
+          aria-current={activeTab === "health" ? "page" : undefined}
+          onClick={() => onSelectTab("health")}
+          className={sideBtnClass(activeTab === "health")}
         >
-          <ChartNoAxesCombined
+          <HeartPulse
             aria-hidden="true"
             className="h-5 w-5"
-            strokeWidth={activeTab === "reports" ? 2.4 : 2}
+            strokeWidth={activeTab === "health" ? 2.4 : 2}
           />
-          <span>Relatórios</span>
+          <span>Saúde</span>
         </button>
 
         <button
           type="button"
-          aria-current={activeTab === "more" ? "page" : undefined}
+          aria-current={
+            activeTab === "more" || activeTab === "reports" ? "page" : undefined
+          }
           onClick={() => onSelectTab("more")}
-          className={sideBtnClass(activeTab === "more")}
+          className={sideBtnClass(
+            activeTab === "more" || activeTab === "reports",
+          )}
         >
           <Ellipsis
             aria-hidden="true"

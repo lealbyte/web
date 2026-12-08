@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   Ellipsis,
+  HeartPulse,
   House,
   Plus,
 } from "lucide-react";
@@ -27,10 +28,10 @@ interface AppShellProps {
 
 /**
  * Shell responsivo Colorido Premium (docs/DESIGN-SYSTEM-E-TELAS.md):
- * - Mobile (< lg): barra inferior fixa com 5 itens + padding lateral 16–20 px e folga inferior.
+ * - Mobile (< lg): barra inferior fixa com 5 itens (Início, Diário, + Registrar, Saúde, Mais).
  * - Tablet (md–lg): largura confortável para grids em 2 colunas + barra inferior fixa.
- * - Desktop (>= lg): barra lateral compacta com os 5 destinos + botão Registrar em destaque
- *   e conteúdo centralizado com largura legível (não estica layout mobile).
+ * - Desktop (>= lg): barra lateral compacta com os 5 destinos (Início, Diário, Saúde, Relatórios, Mais)
+ *   + botão Registrar em destaque e conteúdo centralizado com largura legível.
  */
 export function AppShell({
   activeTab,
@@ -59,6 +60,12 @@ export function AppShell({
       label: "Diário",
       description: "Linha do tempo",
       icon: <BookOpen aria-hidden="true" className="h-5 w-5" />,
+    },
+    {
+      id: "health",
+      label: "Saúde",
+      description: "Médicos, consultas, crescimento e vacinas",
+      icon: <HeartPulse aria-hidden="true" className="h-5 w-5" />,
     },
     {
       id: "reports",
