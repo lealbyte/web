@@ -63,7 +63,7 @@ export function DoctorsSection({
   // Novo médico
   const [fullName, setFullName] = useState("");
   const [crmNumber, setCrmNumber] = useState("");
-  const [crmState, setCrmState] = useState<BrazilianUf>("SP");
+  const [crmState, setCrmState] = useState<BrazilianUf | "">("");
   const [specialty, setSpecialty] = useState("Pediatria");
   const [clinicName, setClinicName] = useState("");
   const [phone, setPhone] = useState("");
@@ -75,7 +75,7 @@ export function DoctorsSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editFullName, setEditFullName] = useState("");
   const [editCrmNumber, setEditCrmNumber] = useState("");
-  const [editCrmState, setEditCrmState] = useState<BrazilianUf>("SP");
+  const [editCrmState, setEditCrmState] = useState<BrazilianUf | "">("");
   const [editSpecialty, setEditSpecialty] = useState("");
   const [editClinicName, setEditClinicName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -97,8 +97,8 @@ export function DoctorsSection({
   function startEdit(doc: DoctorRecord) {
     setEditingId(doc.id);
     setEditFullName(doc.full_name);
-    setEditCrmNumber(doc.crm_number);
-    setEditCrmState(doc.crm_state);
+    setEditCrmNumber(doc.crm_number ?? "");
+    setEditCrmState(doc.crm_state ?? "");
     setEditSpecialty(doc.specialty ?? "");
     setEditClinicName(doc.clinic_name ?? "");
     setEditPhone(doc.phone ?? "");
@@ -160,6 +160,7 @@ export function DoctorsSection({
 
       setFullName("");
       setCrmNumber("");
+      setCrmState("");
       setClinicName("");
       setPhone("");
       setEmail("");
@@ -381,12 +382,11 @@ export function DoctorsSection({
                   htmlFor="doctorCrmNumber"
                   className="block text-xs font-bold text-[#172554]"
                 >
-                  CRM <span className="text-[#FB7185]">*</span>
+                  CRM (opcional)
                 </label>
                 <input
                   id="doctorCrmNumber"
                   type="text"
-                  required
                   value={crmNumber}
                   onChange={(e) => setCrmNumber(e.target.value)}
                   placeholder="Ex.: 123456"
@@ -399,14 +399,17 @@ export function DoctorsSection({
                   htmlFor="doctorCrmState"
                   className="block text-xs font-bold text-[#172554]"
                 >
-                  UF do CRM <span className="text-[#FB7185]">*</span>
+                  UF do CRM (opcional)
                 </label>
                 <select
                   id="doctorCrmState"
                   value={crmState}
-                  onChange={(e) => setCrmState(e.target.value as BrazilianUf)}
+                  onChange={(e) =>
+                    setCrmState(e.target.value as BrazilianUf | "")
+                  }
                   className={`mt-1 ${FORM_INPUT_CLASS}`}
                 >
+                  <option value="">Não informar</option>
                   {BRAZILIAN_UFS.map((uf) => (
                     <option key={uf} value={uf}>
                       {uf}
@@ -579,27 +582,28 @@ export function DoctorsSection({
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-[#172554]">
-                          CRM *
+                          CRM (opcional)
                         </label>
                         <input
                           type="text"
-                          required
                           value={editCrmNumber}
                           onChange={(e) => setEditCrmNumber(e.target.value)}
+                          placeholder="Ex.: 123456"
                           className={`mt-1 ${FORM_INPUT_CLASS}`}
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-[#172554]">
-                          UF do CRM *
+                          UF do CRM (opcional)
                         </label>
                         <select
                           value={editCrmState}
                           onChange={(e) =>
-                            setEditCrmState(e.target.value as BrazilianUf)
+                            setEditCrmState(e.target.value as BrazilianUf | "")
                           }
                           className={`mt-1 ${FORM_INPUT_CLASS}`}
                         >
+                          <option value="">Não informar</option>
                           {BRAZILIAN_UFS.map((uf) => (
                             <option key={uf} value={uf}>
                               {uf}
@@ -685,6 +689,12 @@ export function DoctorsSection({
                 );
               }
 
+              const crmBadge =
+                doc.crm_number && doc.crm_state
+                  ? `CRM ${doc.crm_number}/${doc.crm_state}`
+                  : null;
+              const subtitleParts = [crmBadge, doc.specialty].filter(Boolean);
+
               return (
                 <article
                   key={doc.id}
@@ -695,10 +705,11 @@ export function DoctorsSection({
                       <h3 className="text-sm font-extrabold text-[#172554]">
                         {doc.full_name}
                       </h3>
-                      <p className="mt-0.5 text-xs font-bold text-[#0369A1]">
-                        CRM {doc.crm_number}/{doc.crm_state}
-                        {doc.specialty ? ` · ${doc.specialty}` : ""}
-                      </p>
+                      {subtitleParts.length > 0 && (
+                        <p className="mt-0.5 text-xs font-bold text-[#0369A1]">
+                          {subtitleParts.join(" · ")}
+                        </p>
+                      )}
                     </div>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${

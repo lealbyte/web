@@ -351,29 +351,92 @@ export function calculateWhoZScoreAndPercentile(params: {
 }
 
 /**
+ * Converte um marco inteiro em meses (0..60) para o dia correspondente na escala WHO 2006 (0..1856).
+ * Preserva 0 -> 0, 24 -> 730 (limite de comprimento deitado) e 60 -> 1856 (60 meses completos).
+ */
+export function whoMonthToDay(month: number): number {
+  const clamped = Math.max(0, Math.min(60, Math.round(month)));
+  if (clamped === 0) return 0;
+  if (clamped === 24) return 730;
+  if (clamped === 60) return WHO_MAX_AGE_DAYS;
+  return Math.min(WHO_MAX_AGE_DAYS, Math.round(clamped * 30.4375));
+}
+
+/**
+ * Calcula o intervalo padrão inicial para o gráfico WHO:
+ * mês inicial = 0 e mês final = (idade atual em meses completos + 1), limitado entre 1 e 60 meses.
+ */
+export function calculateDefaultWhoMonthRange(
+  birthDateIso: string | null | undefined,
+  referenceDate: Date = new Date(),
+  timeZone: string = "America/Sao_Paulo",
+): { minMonths: number; maxMonths: number } {
+  if (!birthDateIso || !/^\d{4}-\d{2}-\d{2}$/.test(birthDateIso)) {
+    return { minMonths: 0, maxMonths: 24 };
+  }
+  const [bY, bM, bD] = birthDateIso.split("-").map(Number);
+  if (!bY || !bM || !bD) {
+    return { minMonths: 0, maxMonths: 24 };
+  }
+
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = formatter.formatToParts(referenceDate);
+  const rY = Number(parts.find((p) => p.type === "year")?.value ?? bY);
+  const rM = Number(parts.find((p) => p.type === "month")?.value ?? bM);
+  const rD = Number(parts.find((p) => p.type === "day")?.value ?? bD);
+
+  let totalMonths = (rY - bY) * 12 + (rM - bM);
+  if (rD < bD) {
+    totalMonths -= 1;
+  }
+  const completedMonths = Math.max(0, totalMonths);
+  const maxMonths = Math.max(1, Math.min(60, completedMonths + 1));
+  return { minMonths: 0, maxMonths };
+}
+
+/**
  * Gera os pontos oficiais das 7 curvas de referência (-3, -2, -1, 0, +1, +2, +3)
- * para um sexo e indicador específicos.
+ * para um sexo, indicador e intervalo de meses (0 a 60) específicos.
  *
- * Preserva os dias exatos 730 e 731 na faixa 0–60 meses para refletir fielmente
- * a transição metodológica WHO de comprimento deitado para altura em pé.
+ * Preserva os dias exatos 730 e 731 quando o recorte cruza os 24 meses na altura
+ * para refletir fielmente a transição metodológica WHO de comprimento deitado para altura em pé.
  */
 export function buildWhoReferenceCurveSeries(params: {
   sex: WhoReferenceSex | null | undefined;
   indicator: WhoIndicator;
-  maxMonths: 24 | 60;
+  minMonths?: number;
+  maxMonths: number;
 }): WhoReferenceCurveSeries[] {
-  const { sex, indicator, maxMonths } = params;
+  const { sex, indicator } = params;
   if (sex !== "female" && sex !== "male") {
     return [];
   }
 
-  const maxDay = maxMonths === 24 ? 730 : WHO_MAX_AGE_DAYS;
-  const step = maxMonths === 24 ? 10 : 20;
-  const sampleDaysSet = new Set<number>([0, maxDay]);
-  for (let d = 0; d <= maxDay; d += step) {
+  const minMonths = Math.max(0, Math.min(59, Math.floor(params.minMonths ?? 0)));
+  const maxMonths = Math.max(
+    minMonths + 1,
+    Math.min(60, Math.ceil(params.maxMonths)),
+  );
+  const minDay = whoMonthToDay(minMonths);
+  const maxDay = whoMonthToDay(maxMonths);
+  const spanDays = Math.max(1, maxDay - minDay);
+  const step =
+    spanDays <= 180 ? 3 : spanDays <= 400 ? 7 : spanDays <= 800 ? 10 : 20;
+
+  const sampleDaysSet = new Set<number>([minDay, maxDay]);
+  for (let d = minDay; d <= maxDay; d += step) {
     sampleDaysSet.add(d);
   }
-  if (maxMonths === 60 && indicator === "length_height_for_age") {
+  if (
+    indicator === "length_height_for_age" &&
+    minDay <= 730 &&
+    maxDay >= 731
+  ) {
     sampleDaysSet.add(730);
     sampleDaysSet.add(731);
   }

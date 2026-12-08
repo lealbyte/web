@@ -486,8 +486,8 @@ export interface DoctorRecord {
   id: string;
   family_id: string;
   full_name: string;
-  crm_number: string;
-  crm_state: BrazilianUf;
+  crm_number: string | null;
+  crm_state: BrazilianUf | null;
   phone: string | null;
   email: string | null;
   specialty: string | null;

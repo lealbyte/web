@@ -105,7 +105,7 @@ export function AppointmentsSection({
   const [showQuickDoctor, setShowQuickDoctor] = useState(false);
   const [quickDocName, setQuickDocName] = useState("");
   const [quickDocCrm, setQuickDocCrm] = useState("");
-  const [quickDocUf, setQuickDocUf] = useState<BrazilianUf>("SP");
+  const [quickDocUf, setQuickDocUf] = useState<BrazilianUf | "">("");
   const [quickDocSpecialty, setQuickDocSpecialty] = useState("Pediatria");
   const [quickDocClinic, setQuickDocClinic] = useState("");
   const [quickDocPhone, setQuickDocPhone] = useState("");
@@ -208,6 +208,7 @@ export function AppointmentsSection({
       }
       setQuickDocName("");
       setQuickDocCrm("");
+      setQuickDocUf("");
       setQuickDocClinic("");
       setQuickDocPhone("");
       setQuickDocEmail("");
@@ -452,7 +453,10 @@ export function AppointmentsSection({
                   </option>
                   {activeDoctors.map((doc) => (
                     <option key={doc.id} value={doc.id}>
-                      {doc.full_name} — CRM {doc.crm_number}/{doc.crm_state}
+                      {doc.full_name}
+                      {doc.crm_number && doc.crm_state
+                        ? ` — CRM ${doc.crm_number}/${doc.crm_state}`
+                        : ""}
                       {doc.specialty ? ` (${doc.specialty})` : ""}
                     </option>
                   ))}
@@ -485,7 +489,7 @@ export function AppointmentsSection({
                           htmlFor="quick-doc-crm"
                           className="block text-[11px] font-bold text-[#172554]"
                         >
-                          CRM *
+                          CRM (opcional)
                         </label>
                         <input
                           id="quick-doc-crm"
@@ -501,16 +505,17 @@ export function AppointmentsSection({
                           htmlFor="quick-doc-uf"
                           className="block text-[11px] font-bold text-[#172554]"
                         >
-                          UF *
+                          UF do CRM (opcional)
                         </label>
                         <select
                           id="quick-doc-uf"
                           value={quickDocUf}
                           onChange={(e) =>
-                            setQuickDocUf(e.target.value as BrazilianUf)
+                            setQuickDocUf(e.target.value as BrazilianUf | "")
                           }
                           className={`mt-1 ${FORM_INPUT_CLASS}`}
                         >
+                          <option value="">Não informar</option>
                           {BRAZILIAN_UFS.map((uf) => (
                             <option key={uf} value={uf}>
                               {uf}
@@ -774,8 +779,10 @@ export function AppointmentsSection({
                             className="h-3.5 w-3.5 shrink-0 text-[#0284C7]"
                           />
                           <span>
-                            {item.doctor.full_name} · CRM{" "}
-                            {item.doctor.crm_number}/{item.doctor.crm_state}
+                            {item.doctor.full_name}
+                            {item.doctor.crm_number && item.doctor.crm_state
+                              ? ` · CRM ${item.doctor.crm_number}/${item.doctor.crm_state}`
+                              : ""}
                             {item.doctor.specialty
                               ? ` (${item.doctor.specialty})`
                               : ""}

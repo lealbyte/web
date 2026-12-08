@@ -336,6 +336,30 @@ describe("@babycare/validation", () => {
       }).success,
     ).toBe(true);
 
+    // Cadastro de médico sem CRM (apenas nome) deve ser aceito e normalizar CRM/UF para null
+    const noCrm = doctorSchema.safeParse({
+      familyId,
+      fullName: "Dr. Carlos Pediatra",
+      crmNumber: "",
+      crmState: "SP",
+      phone: "(11) 98888-0000",
+    });
+    expect(noCrm.success).toBe(true);
+    if (noCrm.success) {
+      expect(noCrm.data.crmNumber).toBeNull();
+      expect(noCrm.data.crmState).toBeNull();
+    }
+
+    // Se informar CRM sem UF, deve rejeitar
+    expect(
+      doctorSchema.safeParse({
+        familyId,
+        fullName: "Dr. Sem UF",
+        crmNumber: "12345",
+        crmState: "",
+      }).success,
+    ).toBe(false);
+
     // UF inválida deve ser rejeitada
     expect(
       doctorSchema.safeParse({

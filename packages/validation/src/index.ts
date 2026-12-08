@@ -432,41 +432,66 @@ export const heightMeasurementMethodSchema = z.enum([
   "standing_height",
 ]);
 
-export const doctorSchema = z.object({
-  familyId: uuidSchema,
-  fullName: z
-    .string()
-    .trim()
-    .min(2, "Informe o nome completo do médico.")
-    .max(120, "Nome do médico limitado a 120 caracteres."),
-  crmNumber: z
-    .string()
-    .trim()
-    .min(2, "Informe o número do CRM.")
-    .max(20, "CRM limitado a 20 caracteres.")
-    .regex(
-      /^[0-9A-Za-z.\-/ ]+$/,
-      "CRM deve conter apenas números, letras ou separadores simples.",
-    )
-    .transform((v) => v.toUpperCase()),
-  crmState: brazilianUfSchema,
-  phone: optionalTrimmedText(30, "Telefone"),
-  email: z
-    .union([
-      z
-        .string()
-        .trim()
-        .email("Informe um e-mail válido para o médico.")
-        .max(120, "E-mail limitado a 120 caracteres."),
-      z.literal(""),
-    ])
-    .nullable()
-    .optional()
-    .transform((v) => (v && v.length > 0 ? v.toLowerCase() : null)),
-  specialty: optionalTrimmedText(80, "Especialidade"),
-  clinicName: optionalTrimmedText(140, "Clínica / local"),
-  notes: optionalTrimmedText(500, "Observações"),
-});
+export const doctorSchema = z
+  .object({
+    familyId: uuidSchema,
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "Informe o nome completo do médico.")
+      .max(120, "Nome do médico limitado a 120 caracteres."),
+    crmNumber: z
+      .union([
+        z
+          .string()
+          .trim()
+          .min(2, "Informe pelo menos 2 caracteres para o número do CRM.")
+          .max(20, "CRM limitado a 20 caracteres.")
+          .regex(
+            /^[0-9A-Za-z.\-/ ]+$/,
+            "CRM deve conter apenas números, letras ou separadores simples.",
+          ),
+        z.literal(""),
+      ])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.trim().length > 0 ? v.trim().toUpperCase() : null)),
+    crmState: z
+      .union([brazilianUfSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    phone: optionalTrimmedText(30, "Telefone"),
+    email: z
+      .union([
+        z
+          .string()
+          .trim()
+          .email("Informe um e-mail válido para o médico.")
+          .max(120, "E-mail limitado a 120 caracteres."),
+        z.literal(""),
+      ])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.toLowerCase() : null)),
+    specialty: optionalTrimmedText(80, "Especialidade"),
+    clinicName: optionalTrimmedText(140, "Clínica / local"),
+    notes: optionalTrimmedText(500, "Observações"),
+  })
+  .transform((data) => ({
+    ...data,
+    // Se CRM não foi informado, normaliza UF para null para manter consistência com o banco
+    crmState: data.crmNumber ? data.crmState : null,
+  }))
+  .superRefine((data, ctx) => {
+    if (data.crmNumber && !data.crmState) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["crmState"],
+        message: "Selecione a UF do CRM quando informar o número do CRM.",
+      });
+    }
+  });
 
 export const babyBirthDetailsSchema = z
   .object({

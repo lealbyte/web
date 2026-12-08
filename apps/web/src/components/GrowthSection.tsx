@@ -505,7 +505,10 @@ export function GrowthSection({
                   <option value="">Não vincular médico</option>
                   {activeDoctors.map((doc) => (
                     <option key={doc.id} value={doc.id}>
-                      {doc.full_name} (CRM {doc.crm_number}/{doc.crm_state})
+                      {doc.full_name}
+                      {doc.crm_number && doc.crm_state
+                        ? ` (CRM ${doc.crm_number}/${doc.crm_state})`
+                        : ""}
                     </option>
                   ))}
                 </select>
@@ -664,6 +667,7 @@ export function GrowthSection({
           babyName={babyName}
           babyBirthDate={babyBirthDate}
           whoReferenceSex={whoReferenceSex}
+          timeZone={timeZone}
           measurements={measurements}
           onOpenBabyProfile={onOpenBabyProfile}
         />

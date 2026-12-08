@@ -26,6 +26,7 @@ import {
   WHO_STANDARDS_VERSION,
   buildWhoReferenceCurveSeries,
   calculateAgeInDays,
+  calculateDefaultWhoMonthRange,
   calculateWhoZScoreAndPercentile,
   formatBabyAgePtBr,
   formatCmPtBr,
@@ -34,6 +35,7 @@ import {
   formatWhoPercentilePtBr,
   formatWhoZScorePtBr,
   getWhoReferenceSexLegendPtBr,
+  whoMonthToDay,
   type WhoCurvePoint,
   type WhoIndicator,
   type WhoZCurveLevel,
@@ -43,6 +45,7 @@ interface WhoGrowthChartsProps {
   babyName: string;
   babyBirthDate: string | null;
   whoReferenceSex: WhoReferenceSex | null;
+  timeZone: string;
   measurements: BabyGrowthMeasurementRecord[];
   onOpenBabyProfile?: () => void;
 }
@@ -65,6 +68,9 @@ const INDICATORS: readonly WhoIndicator[] = [
   "length_height_for_age",
   "head_circumference_for_age",
 ] as const;
+
+const START_MONTH_OPTIONS = Array.from({ length: 60 }, (_, i) => i); // 0..59
+const END_MONTH_OPTIONS = Array.from({ length: 60 }, (_, i) => i + 1); // 1..60
 
 function getRawValueForIndicator(
   m: BabyGrowthMeasurementRecord,
@@ -89,11 +95,11 @@ function buildNiceYTicks(
   const span = Math.max(1, maxVal - minVal);
   let step: number;
   if (indicator === "weight_for_age") {
-    step = span <= 16 ? 2 : 5;
+    step = span <= 7 ? 1 : span <= 16 ? 2 : 5;
   } else if (indicator === "length_height_for_age") {
-    step = span <= 55 ? 5 : 10;
+    step = span <= 24 ? 2 : span <= 55 ? 5 : 10;
   } else {
-    step = span <= 16 ? 2 : 4;
+    step = span <= 9 ? 1 : span <= 16 ? 2 : 4;
   }
   const minTick = Math.max(0, Math.floor(minVal / step) * step);
   const maxTick = Math.ceil(maxVal / step) * step;
@@ -102,6 +108,24 @@ function buildNiceYTicks(
     ticks.push(Number(v.toFixed(2)));
   }
   return { minTick, maxTick, ticks };
+}
+
+function buildXMonthTicks(minMonths: number, maxMonths: number): number[] {
+  const span = Math.max(1, maxMonths - minMonths);
+  const step =
+    span <= 12 ? 1 : span <= 24 ? 2 : span <= 36 ? 3 : 6;
+
+  const ticks: number[] = [minMonths];
+  for (let m = minMonths + step; m < maxMonths; m += step) {
+    // Evita rótulo colado no mês final
+    if (maxMonths - m >= step * 0.55) {
+      ticks.push(m);
+    }
+  }
+  if (ticks[ticks.length - 1] !== maxMonths) {
+    ticks.push(maxMonths);
+  }
+  return ticks;
 }
 
 function curveStrokeStyle(level: WhoZCurveLevel): {
@@ -132,9 +156,7 @@ function curveStrokeStyle(level: WhoZCurveLevel): {
   };
 }
 
-function pointsToPath(
-  pts: Array<{ x: number; y: number }>,
-): string {
+function pointsToPath(pts: Array<{ x: number; y: number }>): string {
   if (pts.length === 0) return "";
   return pts
     .map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
@@ -156,35 +178,51 @@ function buildBandPolygon(
 
 /**
  * Gráficos oficiais de crescimento WHO Child Growth Standards 2006 (0–60 meses).
- * Carrega estritamente os datasets oficiais do sexo de referência selecionado (Menina ou Menino).
+ * Carrega estritamente os datasets oficiais do sexo de referência selecionado (Menina ou Menino),
+ * com filtro dinâmico de mês inicial e mês final (padrão: 0 até idade atual em meses + 1).
  * Nunca usa curva unissex, nunca mistura sexos, nunca extrapola após 60 meses e nunca diagnostica.
  */
 export function WhoGrowthCharts({
   babyName,
   babyBirthDate,
   whoReferenceSex,
+  timeZone,
   measurements,
   onOpenBabyProfile,
 }: WhoGrowthChartsProps) {
   const [activeIndicator, setActiveIndicator] =
     useState<WhoIndicator>("weight_for_age");
 
-  const hasOver24mMeasurement = useMemo(() => {
-    if (!babyBirthDate) return false;
-    return measurements.some((m) => {
-      const days = calculateAgeInDays(babyBirthDate, m.measured_on);
-      return days !== null && days > 730 && days <= WHO_MAX_AGE_DAYS;
-    });
-  }, [babyBirthDate, measurements]);
+  const defaultRange = useMemo(
+    () => calculateDefaultWhoMonthRange(babyBirthDate, new Date(), timeZone),
+    [babyBirthDate, timeZone],
+  );
 
-  const [rangeMonths, setRangeMonths] = useState<24 | 60>(() =>
-    hasOver24mMeasurement ? 60 : 24,
+  const [minMonths, setMinMonths] = useState<number>(
+    () => defaultRange.minMonths,
+  );
+  const [maxMonths, setMaxMonths] = useState<number>(
+    () => defaultRange.maxMonths,
   );
   const [selectedIdByIndicator, setSelectedIdByIndicator] = useState<
     Partial<Record<WhoIndicator, string>>
   >({});
 
-  const maxDay = rangeMonths === 24 ? 730 : WHO_MAX_AGE_DAYS;
+  function handleChangeMinMonth(next: number) {
+    const clamped = Math.max(0, Math.min(59, next));
+    setMinMonths(clamped);
+    if (clamped >= maxMonths) {
+      setMaxMonths(Math.min(60, clamped + 1));
+    }
+  }
+
+  function handleChangeMaxMonth(next: number) {
+    const clamped = Math.max(1, Math.min(60, next));
+    setMaxMonths(clamped);
+    if (clamped <= minMonths) {
+      setMinMonths(Math.max(0, clamped - 1));
+    }
+  }
 
   // Bloqueio obrigatório quando sexo de referência WHO não está definido
   if (whoReferenceSex !== "female" && whoReferenceSex !== "male") {
@@ -262,10 +300,15 @@ export function WhoGrowthCharts({
   const sexLegend = getWhoReferenceSexLegendPtBr(whoReferenceSex);
   const isGirl = whoReferenceSex === "female";
 
+  const minDay = whoMonthToDay(minMonths);
+  const maxDay = whoMonthToDay(maxMonths);
+  const daySpan = Math.max(1, maxDay - minDay);
+
   const curveSeries = buildWhoReferenceCurveSeries({
     sex: whoReferenceSex,
     indicator: activeIndicator,
-    maxMonths: rangeMonths,
+    minMonths,
+    maxMonths,
   });
 
   // Medições válidas ordenadas cronologicamente para o indicador ativo
@@ -286,27 +329,37 @@ export function WhoGrowthCharts({
     a.measurement.measured_on.localeCompare(b.measurement.measured_on),
   );
 
-  const hiddenIn24mCount =
-    rangeMonths === 24
-      ? allIndicatorEvaluated.filter(
-          (item) =>
-            item.ageInDays !== null &&
-            item.ageInDays > 730 &&
-            item.ageInDays <= WHO_MAX_AGE_DAYS,
-        ).length
-      : 0;
+  const validWhoMeasurements = allIndicatorEvaluated.filter(
+    (item): item is { measurement: BabyGrowthMeasurementRecord; ageInDays: number; rawValue: number } =>
+      item.ageInDays !== null &&
+      item.ageInDays >= 0 &&
+      item.ageInDays <= WHO_MAX_AGE_DAYS,
+  );
+
+  const hiddenByRangeCount = validWhoMeasurements.filter(
+    (item) => item.ageInDays < minDay || item.ageInDays > maxDay,
+  ).length;
 
   const over60mCount = allIndicatorEvaluated.filter(
     (item) => item.ageInDays !== null && item.ageInDays > WHO_MAX_AGE_DAYS,
   ).length;
 
+  function expandToCoverAllMeasurements() {
+    if (validWhoMeasurements.length === 0) return;
+    const earliestDay = Math.min(...validWhoMeasurements.map((m) => m.ageInDays));
+    const latestDay = Math.max(...validWhoMeasurements.map((m) => m.ageInDays));
+    const nextMin = Math.max(0, Math.min(minMonths, Math.floor(earliestDay / 30.4375)));
+    const nextMax = Math.min(
+      60,
+      Math.max(maxMonths, Math.ceil(latestDay / 30.4375), nextMin + 1),
+    );
+    setMinMonths(nextMin);
+    setMaxMonths(nextMax);
+  }
+
   const plotted: PlottedMeasurement[] = [];
-  for (const item of allIndicatorEvaluated) {
-    if (
-      item.ageInDays === null ||
-      item.ageInDays < 0 ||
-      item.ageInDays > maxDay
-    ) {
+  for (const item of validWhoMeasurements) {
+    if (item.ageInDays < minDay || item.ageInDays > maxDay) {
       continue;
     }
     const calc = calculateWhoZScoreAndPercentile({
@@ -348,7 +401,7 @@ export function WhoGrowthCharts({
   })();
   const selectedPoint = selectedIndex >= 0 ? plotted[selectedIndex]! : null;
 
-  // Escala do eixo Y (cobrindo curvas -3 a +3 e todos os pontos reais)
+  // Escala do eixo Y (cobrindo curvas -3 a +3 no recorte selecionado e todos os pontos reais)
   const curveMin =
     curveSeries.length > 0
       ? Math.min(...curveSeries.flatMap((s) => s.points.map((p) => p.value)))
@@ -382,25 +435,18 @@ export function WhoGrowthCharts({
   const plotH = svgH - padT - padB;
   const ySpan = Math.max(1, maxTick - minTick);
 
-  const xForDay = (day: number) => padL + (day / maxDay) * plotW;
+  const xForDay = (day: number) => padL + ((day - minDay) / daySpan) * plotW;
   const yForVal = (val: number) =>
     padT + plotH - ((val - minTick) / ySpan) * plotH;
 
-  // Ticks do eixo X em meses
-  const xMonthTicks =
-    rangeMonths === 24
-      ? [0, 3, 6, 9, 12, 15, 18, 21, 24]
-      : [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60];
+  // Ticks do eixo X em meses dinâmicos
+  const xMonthTicks = buildXMonthTicks(minMonths, maxMonths);
 
-  const xDayForMonthTick = (m: number) => {
-    if (m === 0) return 0;
-    if (m === rangeMonths) return maxDay;
-    return Math.min(maxDay, Math.round(m * 30.4375));
-  };
-
-  // Faixas sombreadas (-2 a +2) divididas em 0..730 e 731..1856 na altura 0-60m
+  // Faixas sombreadas (-2 a +2) divididas em 0..730 e 731..1856 quando altura cruza 24 meses
   const splitHeightAt24m =
-    activeIndicator === "length_height_for_age" && rangeMonths === 60;
+    activeIndicator === "length_height_for_age" &&
+    minDay <= 730 &&
+    maxDay >= 731;
 
   const mapCurvePts = (pts: WhoCurvePoint[]) =>
     pts.map((p) => ({ x: xForDay(p.day), y: yForVal(p.value) }));
@@ -448,10 +494,16 @@ export function WhoGrowthCharts({
     }
   }
 
+  const rangeLabel = `${minMonths}–${maxMonths} ${maxMonths === 1 && minMonths === 0 ? "mês" : "meses"}`;
+  const isDefaultAgePreset =
+    minMonths === defaultRange.minMonths && maxMonths === defaultRange.maxMonths;
+  const is24mPreset = minMonths === 0 && maxMonths === 24;
+  const is60mPreset = minMonths === 0 && maxMonths === 60;
+
   const accessibleSummary =
     plotted.length === 0
-      ? `${indicatorMeta.title} (${sexLegend}, 0–${rangeMonths} meses): nenhuma medição registrada nesta faixa etária.`
-      : `${indicatorMeta.title} (${sexLegend}, 0–${rangeMonths} meses): ${plotted.length} medição(ões) plotada(s). Mais recente em ${formatIsoDateBR(plotted[plotted.length - 1]!.measurement.measured_on)}: ${formatIndicatorValue(plotted[plotted.length - 1]!.rawValue, activeIndicator)} (escore-z ${formatWhoZScorePtBr(plotted[plotted.length - 1]!.zScore)}, percentil ${formatWhoPercentilePtBr(plotted[plotted.length - 1]!.percentile)}).`;
+      ? `${indicatorMeta.title} (${sexLegend}, ${rangeLabel}): nenhuma medição registrada nesta faixa etária.`
+      : `${indicatorMeta.title} (${sexLegend}, ${rangeLabel}): ${plotted.length} medição(ões) plotada(s). Mais recente em ${formatIsoDateBR(plotted[plotted.length - 1]!.measurement.measured_on)}: ${formatIndicatorValue(plotted[plotted.length - 1]!.rawValue, activeIndicator)} (escore-z ${formatWhoZScorePtBr(plotted[plotted.length - 1]!.zScore)}, percentil ${formatWhoPercentilePtBr(plotted[plotted.length - 1]!.percentile)}).`;
 
   return (
     <div className="mt-4 rounded-[22px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 sm:p-4">
@@ -507,73 +559,142 @@ export function WhoGrowthCharts({
         })}
       </div>
 
-      {/* Cabeçalho do gráfico selecionado + filtro 0–24m / 0–60m */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-extrabold text-[#172554]">
-            {indicatorMeta.title} ({indicatorMeta.unit})
-          </h3>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
-                isGirl
-                  ? "border-[#FBCFE8] bg-[#FDF2F8] text-[#BE185D]"
-                  : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
+      {/* Cabeçalho do gráfico selecionado + seletores dinâmicos de mês inicial e final */}
+      <div className="mt-3 space-y-2.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold text-[#172554]">
+              {indicatorMeta.title} ({indicatorMeta.unit})
+            </h3>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                  isGirl
+                    ? "border-[#FBCFE8] bg-[#FDF2F8] text-[#BE185D]"
+                    : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
+                }`}
+              >
+                {sexLegend}
+              </span>
+              <span className="rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#475569] tabular-nums">
+                {rangeLabel}
+              </span>
+            </div>
+          </div>
+
+          {/* Atalhos rápidos */}
+          <div
+            role="group"
+            aria-label="Atalhos de faixa etária do gráfico WHO"
+            className="flex flex-wrap items-center gap-1"
+          >
+            <button
+              type="button"
+              aria-pressed={isDefaultAgePreset}
+              onClick={() => {
+                setMinMonths(defaultRange.minMonths);
+                setMaxMonths(defaultRange.maxMonths);
+              }}
+              className={`min-h-8 cursor-pointer rounded-full px-2.5 text-[11px] font-extrabold transition ${
+                isDefaultAgePreset
+                  ? "bg-[#172554] text-white"
+                  : "border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#A78BFA]"
               }`}
             >
-              {sexLegend}
-            </span>
-            <span className="rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 text-[10px] font-bold text-[#475569]">
-              0–{rangeMonths} meses
-            </span>
+              Idade atual (0–{defaultRange.maxMonths}m)
+            </button>
+            <button
+              type="button"
+              aria-pressed={is24mPreset}
+              onClick={() => {
+                setMinMonths(0);
+                setMaxMonths(24);
+              }}
+              className={`min-h-8 cursor-pointer rounded-full px-2.5 text-[11px] font-extrabold transition ${
+                is24mPreset
+                  ? "bg-[#172554] text-white"
+                  : "border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#A78BFA]"
+              }`}
+            >
+              0–24m
+            </button>
+            <button
+              type="button"
+              aria-pressed={is60mPreset}
+              onClick={() => {
+                setMinMonths(0);
+                setMaxMonths(60);
+              }}
+              className={`min-h-8 cursor-pointer rounded-full px-2.5 text-[11px] font-extrabold transition ${
+                is60mPreset
+                  ? "bg-[#172554] text-white"
+                  : "border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#A78BFA]"
+              }`}
+            >
+              0–60m
+            </button>
           </div>
         </div>
 
-        <div
-          role="group"
-          aria-label="Faixa etária do gráfico WHO"
-          className="inline-flex rounded-full border border-[#E2E8F0] bg-white p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={rangeMonths === 24}
-            onClick={() => setRangeMonths(24)}
-            className={`min-h-8 cursor-pointer rounded-full px-3 text-[11px] font-extrabold transition ${
-              rangeMonths === 24
-                ? "bg-[#172554] text-white"
-                : "text-[#64748B] hover:text-[#172554]"
-            }`}
-          >
-            0–24 meses
-          </button>
-          <button
-            type="button"
-            aria-pressed={rangeMonths === 60}
-            onClick={() => setRangeMonths(60)}
-            className={`min-h-8 cursor-pointer rounded-full px-3 text-[11px] font-extrabold transition ${
-              rangeMonths === 60
-                ? "bg-[#172554] text-white"
-                : "text-[#64748B] hover:text-[#172554]"
-            }`}
-          >
-            0–60 meses
-          </button>
+        {/* Filtro dinâmico: Mês inicial e Mês final (0 a 60 meses) */}
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#E2E8F0] bg-white p-2.5 sm:max-w-sm">
+          <div>
+            <label
+              htmlFor="who-min-month"
+              className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B]"
+            >
+              Mês inicial
+            </label>
+            <select
+              id="who-min-month"
+              value={minMonths}
+              onChange={(e) => handleChangeMinMonth(Number(e.target.value))}
+              className="mt-1 min-h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs font-extrabold text-[#172554] focus:border-[#7C3AED] focus:outline-none"
+            >
+              {START_MONTH_OPTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {m === 1 ? "1 mês" : `${m} meses`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="who-max-month"
+              className="block text-[10px] font-bold uppercase tracking-wide text-[#64748B]"
+            >
+              Mês final
+            </label>
+            <select
+              id="who-max-month"
+              value={maxMonths}
+              onChange={(e) => handleChangeMaxMonth(Number(e.target.value))}
+              className="mt-1 min-h-9 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs font-extrabold text-[#172554] focus:border-[#7C3AED] focus:outline-none"
+            >
+              {END_MONTH_OPTIONS.map((m) => (
+                <option key={m} value={m} disabled={m <= minMonths}>
+                  {m} {m === 1 ? "mês" : "meses"}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* Aviso quando há medições > 24m ocultas no recorte 0–24m */}
-      {hiddenIn24mCount > 0 && (
+      {/* Aviso quando há medições fora do recorte de meses selecionado */}
+      {hiddenByRangeCount > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DDD6FE] bg-[#F5F3FF] px-3 py-2 text-[11px] text-[#5B21B6]">
           <span>
-            Existem {hiddenIn24mCount} medição(ões) entre 24 e 60 meses fora do
-            recorte atual.
+            Existem {hiddenByRangeCount} medição(ões) fora do recorte atual (
+            {rangeLabel}).
           </span>
           <button
             type="button"
-            onClick={() => setRangeMonths(60)}
+            onClick={expandToCoverAllMeasurements}
             className="cursor-pointer font-extrabold underline"
           >
-            Ver 0–60 meses
+            Mostrar todas no gráfico
           </button>
         </div>
       )}
@@ -596,7 +717,7 @@ export function WhoGrowthCharts({
           className="h-auto w-full select-none"
         >
           <title>
-            {indicatorMeta.title} — {sexLegend} (0–{rangeMonths} meses)
+            {indicatorMeta.title} — {sexLegend} ({rangeLabel})
           </title>
           <desc>{accessibleSummary}</desc>
 
@@ -629,7 +750,7 @@ export function WhoGrowthCharts({
 
           {/* Grade vertical (Eixo X — meses) */}
           {xMonthTicks.map((m) => {
-            const day = xDayForMonthTick(m);
+            const day = whoMonthToDay(m);
             const x = xForDay(day);
             return (
               <g key={`x-${m}`}>
@@ -1009,8 +1130,8 @@ export function WhoGrowthCharts({
           <strong className="text-[#172554]">
             {indicatorMeta.title.toLowerCase()}
           </strong>{" "}
-          registrada na faixa 0–{rangeMonths} meses. As curvas oficiais (
-          {sexLegend}) já estão prontas para exibir o primeiro registro.
+          registrada na faixa {rangeLabel}. As curvas oficiais ({sexLegend}) já
+          estão prontas para exibir o primeiro registro.
         </p>
       )}
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyWhoHeightMethodAdjustment,
   buildWhoReferenceCurveSeries,
+  calculateDefaultWhoMonthRange,
   calculateWhoZScoreAndPercentile,
   formatWhoPercentilePtBr,
   formatWhoZScorePtBr,
@@ -9,6 +10,7 @@ import {
   getWhoReferenceSexLegendPtBr,
   standardNormalCdf,
   valueAtWhoZScore,
+  whoMonthToDay,
 } from "./lms";
 import {
   WHO_DATASET_PROVENANCE,
@@ -281,4 +283,45 @@ describe("WHO LMS — validação exata contra tabelas oficiais WHO 2006 (menina
     expect(getWhoReferenceSexLegendPtBr("female")).toBe("Referência WHO — meninas");
     expect(getWhoReferenceSexLegendPtBr("male")).toBe("Referência WHO — meninos");
   });
+
+  it("calcula intervalo padrão inicial (0 até idade em meses + 1) e suporta recorte dinâmico de meses", () => {
+    // Bebê nascido em 2026-06-15 avaliado em 2026-12-08 tem 5 meses completos -> padrão 0 a 6 meses
+    expect(
+      calculateDefaultWhoMonthRange(
+        "2026-06-15",
+        new Date("2026-12-08T15:00:00Z"),
+        "America/Sao_Paulo",
+      ),
+    ).toEqual({ minMonths: 0, maxMonths: 6 });
+
+    // Recém-nascido (0 meses completos) -> padrão 0 a 1 mês
+    expect(
+      calculateDefaultWhoMonthRange(
+        "2026-12-01",
+        new Date("2026-12-08T15:00:00Z"),
+        "America/Sao_Paulo",
+      ),
+    ).toEqual({ minMonths: 0, maxMonths: 1 });
+
+    // Criança acima de 60 meses nunca extrapola além de 60
+    expect(
+      calculateDefaultWhoMonthRange(
+        "2020-01-01",
+        new Date("2026-12-08T15:00:00Z"),
+        "America/Sao_Paulo",
+      ),
+    ).toEqual({ minMonths: 0, maxMonths: 60 });
+
+    const zoomed = buildWhoReferenceCurveSeries({
+      sex: "male",
+      indicator: "weight_for_age",
+      minMonths: 3,
+      maxMonths: 9,
+    });
+    expect(zoomed).toHaveLength(7);
+    const days = zoomed[3]!.points.map((p) => p.day);
+    expect(days[0]).toBe(whoMonthToDay(3));
+    expect(days[days.length - 1]).toBe(whoMonthToDay(9));
+  });
 });
+

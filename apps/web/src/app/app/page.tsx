@@ -436,7 +436,9 @@ export default async function AppPage({ searchParams }: AppPageProps) {
             : null,
           doctor_id: docId,
           doctor_label: linkedDoc
-            ? `${linkedDoc.full_name} · CRM ${linkedDoc.crm_number}/${linkedDoc.crm_state}`
+            ? linkedDoc.crm_number && linkedDoc.crm_state
+              ? `${linkedDoc.full_name} · CRM ${linkedDoc.crm_number}/${linkedDoc.crm_state}`
+              : linkedDoc.full_name
             : null,
           notes: (row.notes as string | null) ?? null,
           created_by: row.created_by as string,
