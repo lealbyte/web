@@ -58,7 +58,7 @@ export function usePwaInstall(): UsePwaInstallState {
 
     try {
       setDismissedOnLogin(
-        window.localStorage.getItem(LOGIN_INSTALL_BANNER_DISMISSED_KEY) === "1"
+        window.sessionStorage.getItem(LOGIN_INSTALL_BANNER_DISMISSED_KEY) === "1"
       );
     } catch {
       setDismissedOnLogin(false);
@@ -120,7 +120,7 @@ export function usePwaInstall(): UsePwaInstallState {
   const dismissLoginBanner = useCallback(() => {
     setDismissedOnLogin(true);
     try {
-      window.localStorage.setItem(LOGIN_INSTALL_BANNER_DISMISSED_KEY, "1");
+      window.sessionStorage.setItem(LOGIN_INSTALL_BANNER_DISMISSED_KEY, "1");
     } catch {
       // Ignora erro de storage em modo privado restrito
     }

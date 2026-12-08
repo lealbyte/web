@@ -11,6 +11,7 @@ import Link from "next/link";
 import { DEFAULT_TIMEZONE, formatDateTimeBR } from "@babycare/domain";
 import { getSupabaseConfigStatus } from "@babycare/supabase-client";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { BrandIcon } from "@/components/ui/BrandIcon";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -101,6 +102,7 @@ export default async function HomePage() {
                         <span>Criar conta</span>
                       </Link>
                     </div>
+                    <InstallAppBanner variant="login" />
                   </>
                 )}
               </div>
