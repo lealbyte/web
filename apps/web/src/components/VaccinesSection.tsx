@@ -6,6 +6,7 @@ import {
   Calendar,
   CalendarDays,
   CheckCircle2,
+  FileBadge2,
   FileImage,
   History,
   Info,
@@ -20,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   VACCINE_LOCATION_TYPE_LABELS_PT_BR,
   VACCINE_RECORD_ORIGIN_LABELS_PT_BR,
@@ -42,16 +43,23 @@ import {
   VaccineCalendarTimeline,
   type CalendarStatusFilter,
 } from "@/components/vaccines/VaccineCalendarTimeline";
+import { VaccineDigitalCard } from "@/components/vaccines/VaccineDigitalCard";
 import { VaccineRecordForm } from "@/components/vaccines/VaccineRecordForm";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
+export type VaccinesViewMode = "calendar" | "card" | "history";
+
 interface VaccinesSectionProps {
   familyId: string;
+  familyName: string;
   babyId: string;
   babyName: string;
+  babyFullName?: string;
+  babyNickname?: string | null;
   babyBirthDate: string | null;
   preferredVaccineSchedule?: VaccineScheduleSource;
+  initialView?: VaccinesViewMode;
   userId: string;
   timeZone: string;
   isAdmin: boolean;
@@ -75,17 +83,21 @@ type FormModeState =
     };
 
 /**
- * Saúde → Vacinas (BabyCare Colorido Premium — Fase 3).
+ * Saúde → Vacinas (BabyCare Colorido Premium — Fases 3 e 4).
  * Calendário vacinal automático baseado na data de nascimento com suporte independente
  * aos calendários oficiais PNI 2026 e SBIm 2026/2027, registro guiado de aplicações,
- * doses históricas anteriores à criação da conta e comprovantes privados.
+ * doses históricas anteriores à criação da conta, Carteirinha Digital e exportação PDF local.
  */
 export function VaccinesSection({
   familyId,
+  familyName,
   babyId,
   babyName,
+  babyFullName,
+  babyNickname = null,
   babyBirthDate,
   preferredVaccineSchedule = "pni",
+  initialView = "calendar",
   userId,
   timeZone,
   isAdmin,
@@ -104,11 +116,13 @@ export function VaccinesSection({
     preferredVaccineSchedule,
   );
   const [savingPreference, setSavingPreference] = useState(false);
-  const [activeView, setActiveView] = useState<"calendar" | "history">(
-    "calendar",
-  );
+  const [activeView, setActiveView] = useState<VaccinesViewMode>(initialView);
   const [statusFilter, setStatusFilter] = useState<CalendarStatusFilter>("all");
   const [formState, setFormState] = useState<FormModeState>({ open: false });
+
+  useEffect(() => {
+    setActiveView(initialView);
+  }, [initialView]);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -567,8 +581,8 @@ export function VaccinesSection({
           </div>
         )}
 
-        {/* Alternador Calendário por idade x Histórico aplicado */}
-        <div className="mt-4 grid grid-cols-2 gap-2">
+        {/* Alternador Calendário por idade x Carteirinha digital x Histórico aplicado */}
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button
             type="button"
             onClick={() => setActiveView("calendar")}
@@ -580,6 +594,19 @@ export function VaccinesSection({
           >
             <CalendarDays aria-hidden="true" className="h-4 w-4" />
             <span>Calendário por idade</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView("card")}
+            className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-extrabold transition ${
+              activeView === "card"
+                ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs"
+                : "border-[#DDD6FE] bg-[#FAF8FF] text-[#6D28D9] hover:bg-[#F3EEFF]"
+            }`}
+          >
+            <FileBadge2 aria-hidden="true" className="h-4 w-4" />
+            <span>Carteirinha digital</span>
           </button>
 
           <button
@@ -656,6 +683,39 @@ export function VaccinesSection({
             })
           }
           onViewReceipt={(rec) => setLightboxVaccine(rec)}
+        />
+      )}
+
+      {/* Visão 2: Carteirinha Digital + Exportação PDF local */}
+      {activeView === "card" && (
+        <VaccineDigitalCard
+          familyName={familyName}
+          babyName={babyFullName || babyName}
+          babyNickname={babyNickname}
+          babyBirthDate={babyBirthDate}
+          timeZone={timeZone}
+          plan={plan}
+          vaccines={vaccines}
+          canCreate={canCreate}
+          canModifyRecord={canModify}
+          onRegisterSlot={(slot) =>
+            setFormState({
+              open: true,
+              prefillSlot: slot,
+              editingVaccine: null,
+              historicalMode: false,
+            })
+          }
+          onEditRecord={(rec) =>
+            setFormState({
+              open: true,
+              prefillSlot: null,
+              editingVaccine: rec,
+              historicalMode: Boolean(rec.is_historical_entry),
+            })
+          }
+          onViewReceipt={(rec) => setLightboxVaccine(rec)}
+          onFeedback={onFeedback}
         />
       )}
 

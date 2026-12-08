@@ -69,7 +69,10 @@ import { NotificationsDrawer } from "@/components/NotificationsDrawer";
 import { QuickEventSheet } from "@/components/QuickEventSheet";
 import { ReportsSection } from "@/components/ReportsSection";
 import { ShiftHandoffCard } from "@/components/ShiftHandoffCard";
-import { VaccinesSection } from "@/components/VaccinesSection";
+import {
+  VaccinesSection,
+  type VaccinesViewMode,
+} from "@/components/VaccinesSection";
 import {
   ActivitySelectorModal,
   AppShell,
@@ -282,6 +285,9 @@ export function FamilyWorkspace({
   const [healthSubTab, setHealthSubTab] = useState<
     "vaccines" | "growth" | "appointments" | "doctors"
   >(canViewHealthNotes ? "vaccines" : "appointments");
+
+  const [vaccinesInitialView, setVaccinesInitialView] =
+    useState<VaccinesViewMode>("calendar");
 
   const effectiveHealthSubTab =
     !canViewHealthNotes &&
@@ -935,12 +941,16 @@ export function FamilyWorkspace({
                       <VaccinesSection
                         key={selectedBaby.id}
                         familyId={activeMembership.family.id}
+                        familyName={activeMembership.family.name}
                         babyId={selectedBaby.id}
                         babyName={selectedBaby.nickname || selectedBaby.name}
+                        babyFullName={selectedBaby.name}
+                        babyNickname={selectedBaby.nickname}
                         babyBirthDate={selectedBaby.birth_date}
                         preferredVaccineSchedule={
                           selectedBaby.preferred_vaccine_schedule ?? "pni"
                         }
+                        initialView={vaccinesInitialView}
                         userId={userId}
                         timeZone={displayTimezone}
                         isAdmin={isAdmin}
@@ -1242,6 +1252,14 @@ export function FamilyWorkspace({
               onSelectBaby={(babyId) => {
                 handleBabySwitch(babyId);
                 setActiveNav("home");
+              }}
+              onOpenVaccinationCard={(babyId) => {
+                if (babyId !== selectedBaby?.id) {
+                  handleBabySwitch(babyId);
+                }
+                setVaccinesInitialView("card");
+                setHealthSubTab("vaccines");
+                setActiveNav("health");
               }}
               onFeedback={handleFeedback}
             />

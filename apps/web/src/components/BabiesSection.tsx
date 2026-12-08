@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Syringe,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -52,6 +53,7 @@ interface BabiesSectionProps {
   babies: BabyRecord[];
   activeBabyId: string | null;
   onSelectBaby: (babyId: string) => void;
+  onOpenVaccinationCard?: (babyId: string) => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
@@ -71,6 +73,7 @@ export function BabiesSection({
   babies,
   activeBabyId,
   onSelectBaby,
+  onOpenVaccinationCard,
   onFeedback,
 }: BabiesSectionProps) {
   const router = useRouter();
@@ -581,6 +584,16 @@ export function BabiesSection({
                           className="min-h-10 cursor-pointer rounded-xl bg-[#7C3AED] px-3.5 text-xs font-bold text-white transition hover:bg-[#6D28D9]"
                         >
                           Selecionar
+                        </button>
+                      )}
+                      {canViewHealthNotes && onOpenVaccinationCard && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenVaccinationCard(baby.id)}
+                          className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] px-3 text-xs font-bold text-[#6D28D9] transition hover:bg-[#F3EEFF]"
+                        >
+                          <Syringe aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span>Carteirinha de vacinação</span>
                         </button>
                       )}
                       {canManageBabies && (
