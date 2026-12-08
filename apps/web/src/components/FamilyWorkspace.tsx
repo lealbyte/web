@@ -152,6 +152,7 @@ export function FamilyWorkspace({
   doctors = [],
   appointments = [],
   vaccines = [],
+  vaccinationReminderPreferences = null,
   growthMeasurements = [],
   members,
   invitations,
@@ -966,6 +967,7 @@ export function FamilyWorkspace({
                         }
                         doctors={doctors}
                         vaccines={vaccines}
+                        reminderPreferences={vaccinationReminderPreferences}
                         onOpenBabyProfile={() => {
                           setActiveNav("more");
                           setFamilySubTab("babies");

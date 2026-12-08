@@ -61,9 +61,17 @@
   - **Médicos e Consultas:** CRUD completo com CRM + UF (27 UFs), arquivamento reversível, seleção de médico em consultas e cadastro rápido inline sem perda dos dados da consulta.
   - **Dados do Nascimento e Sexo de Referência WHO:** seção dedicada no cadastro do bebê (hora, Apgar 1º/5º min, peso/comprimento/PC ao nascer, 6 vias de parto, alta hospitalar validada no servidor `>=` nascimento, prematuridade/idade gestacional e campo explícito `Menina` / `Menino`).
   - **Crescimento vinculado ou avulso + 3 gráficos oficiais WHO 2006 (`0–60 meses`):** 6 datasets oficiais baixados diretamente de `cdn.who.int` com SHA-256 registrados em [`packages/domain/src/who/manifest.ts`](../packages/domain/src/who/manifest.ts), motor LMS oficial (`restricted tail` + ajuste de `0,7 cm` deitado/em pé sem alterar o valor salvo), bloqueio estrito quando o sexo WHO não está preenchido e `51/51` testes unitários + E2E Desktop/Mobile aprovados.
+- **Ajustes Pós-MVP — Filtro Dinâmico WHO, CRM Opcional e Validade de Convites (`0014` e `0015`) ✅ Concluída (`babycare-dev` e `babycare-prod`):**
+  - **Migração `0014`:** [`202612080014_optional_doctor_crm.sql`](../supabase/migrations/202612080014_optional_doctor_crm.sql) — torna CRM/UF opcionais no cadastro de médicos e adiciona janela dinâmica `0–60 meses` (padrão `0` até `idade atual + 1 mês`) nos 3 gráficos oficiais WHO 2006.
+  - **Migração `0015`:** [`202612080015_invitation_validity_30d_indefinite.sql`](../supabase/migrations/202612080015_invitation_validity_30d_indefinite.sql) — adiciona opções de validade de `30 dias` e `Indefinido` (`expires_at IS NULL`) nos convites da família.
+- **Módulo de Vacinação v2 + Menu `Saúde` em Destaque (`0016`) ✅ Concluída (`babycare-dev` e `babycare-prod`):**
+  - **Menu `Saúde`:** promovido à barra inferior Mobile (`Início · Diário · + Registrar · Saúde · Mais`) e barra lateral Desktop (`Início · Diário · Saúde · Relatórios · Mais`), reunindo `Vacinas`, `Crescimento`, `Consultas` e `Médicos`; `Relatórios` destacado em 1 toque dentro de `Mais` no Mobile.
+  - **Migração `0016`:** [`202612080016_vaccination_module_v2.sql`](../supabase/migrations/202612080016_vaccination_module_v2.sql) (100% aditiva; `babies.preferred_vaccine_schedule`, campos estruturados em `baby_vaccines`, `baby_vaccine_attachments` e `vaccination_reminder_preferences` com RLS forçada em 24 tabelas privadas, auditoria e Realtime).
+  - **Motor Oficial PNI 2026 & SBIm 2026/2027:** catálogo normalizado com 28 imunobiológicos distinguindo valências e calendários independentes/versionados em `packages/domain/src/vaccines/`, cálculo automático por data de nascimento, alertas preventivos não bloqueantes de duplicidade e intervalo mínimo, e garantia de nunca marcar vacina prevista como aplicada sem confirmação explícita.
+  - **Experiência Completa:** painel resumo clicável, formulário guiado com doses históricas anteriores à conta, **Carteirinha Digital** (agrupada por vacina e cronológica, atalho em `Mais → Bebês`, seção separada `NÃO APLICADAS`, exportação local PDF 1.4 e impressão A4 sem links públicos) e **Lembretes de vacinação** configuráveis por responsável e criança.
 - **Próximas evoluções opcionais (não iniciadas):**
   - Checklist de rotina e modo offline completo com fila persistente.
-  - Exportação PDF e resumo assistido por IA (somente informativo, sem aconselhamento clínico).
+  - Resumo assistido por IA (somente informativo, sem aconselhamento clínico).
   - App nativo Android/iOS (Expo) com push nativo e publicação nas lojas.
 
 

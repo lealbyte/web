@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  Bell,
   BookmarkCheck,
   Calendar,
   CalendarDays,
@@ -28,6 +29,7 @@ import {
   VACCINE_VERIFICATION_LABELS_PT_BR,
   type BabyVaccineRecord,
   type DoctorRecord,
+  type VaccinationReminderPreferencesRecord,
   type VaccineScheduleSource,
 } from "@babycare/types";
 import {
@@ -45,6 +47,7 @@ import {
 } from "@/components/vaccines/VaccineCalendarTimeline";
 import { VaccineDigitalCard } from "@/components/vaccines/VaccineDigitalCard";
 import { VaccineRecordForm } from "@/components/vaccines/VaccineRecordForm";
+import { VaccineReminderSettings } from "@/components/vaccines/VaccineReminderSettings";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -69,6 +72,7 @@ interface VaccinesSectionProps {
   canEditAny: boolean;
   doctors: DoctorRecord[];
   vaccines: BabyVaccineRecord[];
+  reminderPreferences?: VaccinationReminderPreferencesRecord | null;
   onOpenBabyProfile?: () => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
@@ -83,10 +87,10 @@ type FormModeState =
     };
 
 /**
- * Saúde → Vacinas (BabyCare Colorido Premium — Fases 3 e 4).
+ * Saúde → Vacinas (BabyCare Colorido Premium — Fases 3, 4 e 5).
  * Calendário vacinal automático baseado na data de nascimento com suporte independente
  * aos calendários oficiais PNI 2026 e SBIm 2026/2027, registro guiado de aplicações,
- * doses históricas anteriores à criação da conta, Carteirinha Digital e exportação PDF local.
+ * doses históricas anteriores à criação da conta, Carteirinha Digital, PDF local e lembretes.
  */
 export function VaccinesSection({
   familyId,
@@ -107,6 +111,7 @@ export function VaccinesSection({
   canEditAny,
   doctors,
   vaccines,
+  reminderPreferences = null,
   onOpenBabyProfile,
   onFeedback,
 }: VaccinesSectionProps) {
@@ -119,6 +124,7 @@ export function VaccinesSection({
   const [activeView, setActiveView] = useState<VaccinesViewMode>(initialView);
   const [statusFilter, setStatusFilter] = useState<CalendarStatusFilter>("all");
   const [formState, setFormState] = useState<FormModeState>({ open: false });
+  const [showReminders, setShowReminders] = useState(false);
 
   useEffect(() => {
     setActiveView(initialView);
@@ -264,45 +270,70 @@ export function VaccinesSection({
             </div>
           </div>
 
-          {canCreate && (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setFormState((prev) =>
-                    prev.open && !prev.historicalMode && !prev.editingVaccine
-                      ? { open: false }
-                      : {
-                          open: true,
-                          prefillSlot: null,
-                          editingVaccine: null,
-                          historicalMode: false,
-                        },
-                  )
-                }
-                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-2xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9]"
-              >
-                <Plus aria-hidden="true" className="h-4 w-4" />
-                <span>Registrar vacina</span>
-              </button>
+          <div className="flex flex-wrap gap-2">
+            {canCreate && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReminders(false);
+                    setFormState((prev) =>
+                      prev.open && !prev.historicalMode && !prev.editingVaccine
+                        ? { open: false }
+                        : {
+                            open: true,
+                            prefillSlot: null,
+                            editingVaccine: null,
+                            historicalMode: false,
+                          },
+                    );
+                  }}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-2xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9]"
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  <span>Registrar vacina</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setFormState({
-                    open: true,
-                    prefillSlot: null,
-                    editingVaccine: null,
-                    historicalMode: true,
-                  })
-                }
-                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-2xl border border-[#DDD6FE] bg-[#FAF8FF] px-3.5 py-2 text-xs font-extrabold text-[#6D28D9] transition hover:bg-[#F3EEFF]"
-              >
-                <History aria-hidden="true" className="h-4 w-4" />
-                <span>Doses anteriores</span>
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReminders(false);
+                    setFormState({
+                      open: true,
+                      prefillSlot: null,
+                      editingVaccine: null,
+                      historicalMode: true,
+                    });
+                  }}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-2xl border border-[#DDD6FE] bg-[#FAF8FF] px-3.5 py-2 text-xs font-extrabold text-[#6D28D9] transition hover:bg-[#F3EEFF]"
+                >
+                  <History aria-hidden="true" className="h-4 w-4" />
+                  <span>Doses anteriores</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setFormState({ open: false });
+                setShowReminders((prev) => !prev);
+              }}
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                showReminders
+                  ? "border-[#7C3AED] bg-[#F3EEFF] text-[#6D28D9]"
+                  : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#A78BFA] hover:text-[#172554]"
+              }`}
+            >
+              <Bell aria-hidden="true" className="h-4 w-4" />
+              <span>
+                Lembretes
+                {reminderPreferences?.notify_before_window
+                  ? ` (${reminderPreferences.days_before_window}d)`
+                  : ""}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Seletor independente PNI 2026 x SBIm 2026/2027 */}
@@ -632,6 +663,21 @@ export function VaccinesSection({
           <span>{VACCINE_CLINICAL_DISCLAIMER}</span>
         </p>
       </section>
+
+      {/* Preferências de lembretes de vacinação por responsável e criança */}
+      {showReminders && (
+        <VaccineReminderSettings
+          familyId={familyId}
+          babyId={babyId}
+          babyName={babyName}
+          userId={userId}
+          isAdmin={isAdmin}
+          preferences={reminderPreferences}
+          plan={plan}
+          onClose={() => setShowReminders(false)}
+          onFeedback={onFeedback}
+        />
+      )}
 
       {/* Formulário guiado de aplicação (nova, pré-preenchida, histórica ou edição) */}
       {formState.open && canCreate && (
