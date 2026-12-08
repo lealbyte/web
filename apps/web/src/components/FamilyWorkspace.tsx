@@ -1098,6 +1098,7 @@ export function FamilyWorkspace({
                 babyId={selectedBaby.id}
                 babyName={selectedBaby.nickname || selectedBaby.name}
                 babyBirthDate={selectedBaby.birth_date}
+                whoReferenceSex={selectedBaby.who_reference_sex ?? null}
                 userId={userId}
                 timeZone={displayTimezone}
                 isAdmin={isAdmin}
@@ -1107,6 +1108,7 @@ export function FamilyWorkspace({
                 appointments={appointments}
                 doctors={doctors}
                 measurements={growthMeasurements}
+                onOpenBabyProfile={() => setFamilySubTab("babies")}
                 onFeedback={handleFeedback}
               />
             )}

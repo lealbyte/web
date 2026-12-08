@@ -19,11 +19,12 @@ import {
   type BabyGrowthMeasurementRecord,
   type DoctorRecord,
   type HeightMeasurementMethod,
+  type WhoReferenceSex,
 } from "@babycare/types";
 import { createGrowthMeasurementSchema } from "@babycare/validation";
 import {
-  buildGrowthChartSummary,
   calculateAgeInDays,
+  calculateWhoZScoreAndPercentile,
   checkGrowthPlausibilityWarnings,
   formatBabyAgePtBr,
   formatCmPtBr,
@@ -31,8 +32,11 @@ import {
   formatIsoDateBR,
   formatTimeBR,
   formatWeightPtBr,
+  formatWhoPercentilePtBr,
+  formatWhoZScorePtBr,
   getLocalDateKey,
 } from "@babycare/domain";
+import { WhoGrowthCharts } from "@/components/WhoGrowthCharts";
 import { EmptyState, FORM_INPUT_CLASS } from "@/components/ui";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
@@ -42,6 +46,7 @@ interface GrowthSectionProps {
   babyId: string;
   babyName: string;
   babyBirthDate: string | null;
+  whoReferenceSex: WhoReferenceSex | null;
   userId: string;
   timeZone: string;
   isAdmin: boolean;
@@ -51,6 +56,7 @@ interface GrowthSectionProps {
   appointments: BabyAppointmentRecord[];
   doctors: DoctorRecord[];
   measurements: BabyGrowthMeasurementRecord[];
+  onOpenBabyProfile?: () => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
@@ -68,7 +74,7 @@ function defaultHeightMethodForAge(
 /**
  * Tela 22 — Crescimento (Colorido Premium).
  * Registra peso, comprimento/altura (deitado ou em pé) e perímetro cefálico,
- * vinculados a uma consulta ou avulsos com data.
+ * vinculados a uma consulta ou avulsos com data, e exibe os 3 gráficos oficiais WHO por sexo.
  * Nunca classifica desenvolvimento nem realiza diagnóstico sem validação profissional.
  */
 export function GrowthSection({
@@ -76,6 +82,7 @@ export function GrowthSection({
   babyId,
   babyName,
   babyBirthDate,
+  whoReferenceSex,
   userId,
   timeZone,
   isAdmin,
@@ -85,6 +92,7 @@ export function GrowthSection({
   appointments,
   doctors,
   measurements,
+  onOpenBabyProfile,
   onFeedback,
 }: GrowthSectionProps) {
   const router = useRouter();
@@ -94,7 +102,6 @@ export function GrowthSection({
   const [showForm, setShowForm] = useState(
     measurements.length === 0 && canCreate,
   );
-  const [chartMetric, setChartMetric] = useState<"weight" | "height">("weight");
 
   const [entryMode, setEntryMode] = useState<"standalone" | "appointment">(
     "standalone",
@@ -126,20 +133,6 @@ export function GrowthSection({
     [...chronological]
       .reverse()
       .find((m) => m.head_circumference_cm !== null) ?? null;
-
-  const chartPoints = chronological
-    .map((m) => ({
-      id: m.id,
-      dateBr: formatIsoDateBR(m.measured_on),
-      shortDate: `${m.measured_on.slice(8, 10)}/${m.measured_on.slice(5, 7)}`,
-      value: chartMetric === "weight" ? m.weight_kg : m.height_cm,
-    }))
-    .filter(
-      (p): p is { id: string; dateBr: string; shortDate: string; value: number } =>
-        p.value !== null && p.value !== undefined,
-    );
-
-  const accessibleSummary = buildGrowthChartSummary(measurements);
 
   function canModify(item: BabyGrowthMeasurementRecord): boolean {
     return (
@@ -304,36 +297,6 @@ export function GrowthSection({
       setBusyId(null);
     }
   }
-
-  // Coordenadas do gráfico SVG histórico
-  const minVal =
-    chartPoints.length > 0
-      ? Math.min(...chartPoints.map((p) => p.value))
-      : 0;
-  const maxVal =
-    chartPoints.length > 0
-      ? Math.max(...chartPoints.map((p) => p.value))
-      : 1;
-  const span = Math.max(0.5, maxVal - minVal);
-  const svgWidth = 280;
-  const svgHeight = 148;
-  const padX = 24;
-  const padTop = 22;
-  const padBottom = 30;
-  const usableW = svgWidth - padX * 2;
-  const usableH = svgHeight - padTop - padBottom;
-
-  const plottedPoints = chartPoints.map((pt, idx) => {
-    const x =
-      chartPoints.length === 1
-        ? svgWidth / 2
-        : padX + (idx / (chartPoints.length - 1)) * usableW;
-    const normalized = (pt.value - minVal) / span;
-    const y = padTop + usableH - normalized * usableH;
-    return { ...pt, x, y };
-  });
-
-  const polylineStr = plottedPoints.map((p) => `${p.x},${p.y}`).join(" ");
 
   return (
     <section className="space-y-4">
@@ -696,123 +659,14 @@ export function GrowthSection({
           </form>
         )}
 
-        {/* Gráfico histórico SVG */}
-        {plottedPoints.length > 0 && (
-          <div className="mt-4 rounded-[20px] border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-extrabold text-[#172554]">
-                Histórico de {chartMetric === "weight" ? "peso" : "altura"}
-              </h3>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  aria-pressed={chartMetric === "weight"}
-                  onClick={() => setChartMetric("weight")}
-                  className={`min-h-8 cursor-pointer rounded-full px-3 text-[11px] font-bold transition ${
-                    chartMetric === "weight"
-                      ? "bg-[#7C3AED] text-white"
-                      : "border border-[#E2E8F0] bg-white text-[#64748B]"
-                  }`}
-                >
-                  Peso (kg)
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={chartMetric === "height"}
-                  onClick={() => setChartMetric("height")}
-                  className={`min-h-8 cursor-pointer rounded-full px-3 text-[11px] font-bold transition ${
-                    chartMetric === "height"
-                      ? "bg-[#10B981] text-white"
-                      : "border border-[#E2E8F0] bg-white text-[#64748B]"
-                  }`}
-                >
-                  Altura (cm)
-                </button>
-              </div>
-            </div>
-
-            <svg
-              role="img"
-              aria-label={accessibleSummary}
-              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              className="mt-2 h-40 w-full"
-            >
-              <title>Gráfico histórico de crescimento</title>
-              <desc>{accessibleSummary}</desc>
-              <line
-                x1={padX}
-                y1={padTop}
-                x2={svgWidth - padX}
-                y2={padTop}
-                stroke="#E2E8F0"
-                strokeDasharray="4 4"
-              />
-              <line
-                x1={padX}
-                y1={padTop + usableH}
-                x2={svgWidth - padX}
-                y2={padTop + usableH}
-                stroke="#CBD5E1"
-              />
-              {plottedPoints.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke={chartMetric === "weight" ? "#7C3AED" : "#10B981"}
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={polylineStr}
-                />
-              )}
-              {plottedPoints.map((pt) => (
-                <g key={pt.id}>
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r="4.5"
-                    fill="#FFFFFF"
-                    stroke={chartMetric === "weight" ? "#7C3AED" : "#10B981"}
-                    strokeWidth="2.5"
-                  >
-                    <title>
-                      {pt.dateBr}:{" "}
-                      {chartMetric === "weight"
-                        ? formatWeightPtBr(pt.value)
-                        : formatCmPtBr(pt.value)}
-                    </title>
-                  </circle>
-                  <text
-                    x={pt.x}
-                    y={pt.y - 9}
-                    textAnchor="middle"
-                    fontSize="8.5"
-                    fontWeight="700"
-                    fill="#172554"
-                  >
-                    {chartMetric === "weight"
-                      ? formatWeightPtBr(pt.value)
-                      : formatCmPtBr(pt.value)}
-                  </text>
-                  <text
-                    x={pt.x}
-                    y={svgHeight - 8}
-                    textAnchor="middle"
-                    fontSize="9"
-                    fontWeight="600"
-                    fill="#64748B"
-                  >
-                    {pt.shortDate}
-                  </text>
-                </g>
-              ))}
-            </svg>
-
-            <p className="mt-2 border-t border-[#E2E8F0] pt-2 text-[11px] text-[#475569]">
-              <strong className="text-[#172554]">Resumo textual:</strong>{" "}
-              {accessibleSummary}
-            </p>
-          </div>
-        )}
+        {/* Gráficos oficiais WHO (Peso, Comprimento/Estatura e Perímetro Cefálico) */}
+        <WhoGrowthCharts
+          babyName={babyName}
+          babyBirthDate={babyBirthDate}
+          whoReferenceSex={whoReferenceSex}
+          measurements={measurements}
+          onOpenBabyProfile={onOpenBabyProfile}
+        />
 
         {/* Lista de medidas */}
         <div className="mt-4">
@@ -853,6 +707,35 @@ export function GrowthSection({
                   ? item.measured_time.slice(0, 5)
                   : null;
 
+                const weightWho =
+                  whoReferenceSex && item.weight_kg !== null
+                    ? calculateWhoZScoreAndPercentile({
+                        sex: whoReferenceSex,
+                        indicator: "weight_for_age",
+                        ageInDays: ageDays,
+                        value: item.weight_kg,
+                      })
+                    : null;
+                const heightWho =
+                  whoReferenceSex && item.height_cm !== null
+                    ? calculateWhoZScoreAndPercentile({
+                        sex: whoReferenceSex,
+                        indicator: "length_height_for_age",
+                        ageInDays: ageDays,
+                        value: item.height_cm,
+                        heightMeasurementMethod: item.height_measurement_method,
+                      })
+                    : null;
+                const headWho =
+                  whoReferenceSex && item.head_circumference_cm !== null
+                    ? calculateWhoZScoreAndPercentile({
+                        sex: whoReferenceSex,
+                        indicator: "head_circumference_for_age",
+                        ageInDays: ageDays,
+                        value: item.head_circumference_cm,
+                      })
+                    : null;
+
                 return (
                   <li
                     key={item.id}
@@ -875,18 +758,38 @@ export function GrowthSection({
                       </span>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-extrabold text-[#172554] tabular-nums">
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 font-extrabold text-[#172554] tabular-nums">
                       {item.weight_kg !== null && (
-                        <span>Peso: {formatWeightPtBr(item.weight_kg)}</span>
+                        <span>
+                          Peso: {formatWeightPtBr(item.weight_kg)}
+                          {weightWho?.status === "ok" && (
+                            <span className="ml-1.5 font-semibold text-[#047857]">
+                              (z {formatWhoZScorePtBr(weightWho.zScore)} · P
+                              {formatWhoPercentilePtBr(weightWho.percentile)})
+                            </span>
+                          )}
+                        </span>
                       )}
                       {item.height_cm !== null && (
                         <span>
                           {heightLabel}: {formatCmPtBr(item.height_cm)}
+                          {heightWho?.status === "ok" && (
+                            <span className="ml-1.5 font-semibold text-[#047857]">
+                              (z {formatWhoZScorePtBr(heightWho.zScore)} · P
+                              {formatWhoPercentilePtBr(heightWho.percentile)})
+                            </span>
+                          )}
                         </span>
                       )}
                       {item.head_circumference_cm !== null && (
                         <span>
                           P. cefálico: {formatCmPtBr(item.head_circumference_cm)}
+                          {headWho?.status === "ok" && (
+                            <span className="ml-1.5 font-semibold text-[#047857]">
+                              (z {formatWhoZScorePtBr(headWho.zScore)} · P
+                              {formatWhoPercentilePtBr(headWho.percentile)})
+                            </span>
+                          )}
                         </span>
                       )}
                     </div>
