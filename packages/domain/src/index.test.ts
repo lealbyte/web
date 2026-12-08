@@ -8,7 +8,9 @@ import {
   buildPrivateEventPhotoPath,
   buildPrivateVaccineReceiptPath,
   buildShiftHandoffSummary,
+  calculateAgeInDays,
   calculateCompletedSleepSeconds,
+  checkGrowthPlausibilityWarnings,
   formatBabyAgePtBr,
   formatCmPtBr,
   formatDateTimeBR,
@@ -433,5 +435,33 @@ describe("@babycare/domain", () => {
     expect(summary).toContain("7,45 kg");
     expect(summary).toContain("66,5 cm");
     expect(summary).toContain("sem diagnóstico médico");
+  });
+
+  it("calcula idade em dias corridos e emite alerta suave de digitação para valores fora da faixa plausível", () => {
+    expect(calculateAgeInDays("2026-06-15", "2026-06-15")).toBe(0);
+    expect(calculateAgeInDays("2026-06-15", "2026-06-25")).toBe(10);
+    expect(calculateAgeInDays("2026-06-15", "2026-06-14")).toBeNull();
+
+    // Valores normais não geram aviso
+    expect(
+      checkGrowthPlausibilityWarnings({
+        weightKg: 7.45,
+        heightCm: 66.5,
+        headCircumferenceCm: 43.2,
+        ageInDays: 180,
+      }),
+    ).toEqual([]);
+
+    // Valores fora da faixa plausível solicitam conferência de digitação/unidade sem diagnóstico
+    const warnings = checkGrowthPlausibilityWarnings({
+      weightKg: 45,
+      heightCm: 20,
+      headCircumferenceCm: 70,
+      ageInDays: 180,
+    });
+    expect(warnings).toHaveLength(3);
+    expect(warnings[0]).toContain("Confira o peso");
+    expect(warnings[1]).toContain("Confira o comprimento/altura");
+    expect(warnings[2]).toContain("Confira o perímetro cefálico");
   });
 });

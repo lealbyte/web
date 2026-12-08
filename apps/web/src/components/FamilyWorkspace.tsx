@@ -1097,12 +1097,15 @@ export function FamilyWorkspace({
                 familyId={activeMembership.family.id}
                 babyId={selectedBaby.id}
                 babyName={selectedBaby.nickname || selectedBaby.name}
+                babyBirthDate={selectedBaby.birth_date}
                 userId={userId}
                 timeZone={displayTimezone}
                 isAdmin={isAdmin}
                 canCreate={activeMembership.permissions.canCreateEvents}
                 canEditOwn={activeMembership.permissions.canEditOwnEvents}
                 canEditAny={activeMembership.permissions.canEditAnyEvent}
+                appointments={appointments}
+                doctors={doctors}
                 measurements={growthMeasurements}
                 onFeedback={handleFeedback}
               />

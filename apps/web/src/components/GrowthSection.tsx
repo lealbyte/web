@@ -1,21 +1,35 @@
 "use client";
 
 import {
+  AlertTriangle,
+  Calendar,
   Info,
   Plus,
   Ruler,
   Scale,
+  Stethoscope,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import type { BabyGrowthMeasurementRecord } from "@babycare/types";
+import {
+  HEIGHT_MEASUREMENT_METHOD_LABELS_PT_BR,
+  type BabyAppointmentRecord,
+  type BabyGrowthMeasurementRecord,
+  type DoctorRecord,
+  type HeightMeasurementMethod,
+} from "@babycare/types";
 import { createGrowthMeasurementSchema } from "@babycare/validation";
 import {
   buildGrowthChartSummary,
+  calculateAgeInDays,
+  checkGrowthPlausibilityWarnings,
+  formatBabyAgePtBr,
   formatCmPtBr,
+  formatDateTimeBR,
   formatIsoDateBR,
+  formatTimeBR,
   formatWeightPtBr,
   getLocalDateKey,
 } from "@babycare/domain";
@@ -27,46 +41,74 @@ interface GrowthSectionProps {
   familyId: string;
   babyId: string;
   babyName: string;
+  babyBirthDate: string | null;
   userId: string;
   timeZone: string;
   isAdmin: boolean;
   canCreate: boolean;
   canEditOwn: boolean;
   canEditAny: boolean;
+  appointments: BabyAppointmentRecord[];
+  doctors: DoctorRecord[];
   measurements: BabyGrowthMeasurementRecord[];
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
+function defaultHeightMethodForAge(
+  birthDate: string | null,
+  measuredOn: string,
+): HeightMeasurementMethod {
+  const days = calculateAgeInDays(birthDate, measuredOn);
+  if (days !== null && days >= 731) {
+    return "standing_height";
+  }
+  return "recumbent_length";
+}
+
 /**
  * Tela 22 — Crescimento (Colorido Premium).
- * Registra peso, altura/comprimento e perímetro cefálico com gráfico histórico SVG acessível.
+ * Registra peso, comprimento/altura (deitado ou em pé) e perímetro cefálico,
+ * vinculados a uma consulta ou avulsos com data.
  * Nunca classifica desenvolvimento nem realiza diagnóstico sem validação profissional.
  */
 export function GrowthSection({
   familyId,
   babyId,
   babyName,
+  babyBirthDate,
   userId,
   timeZone,
   isAdmin,
   canCreate,
   canEditOwn,
   canEditAny,
+  appointments,
+  doctors,
   measurements,
   onFeedback,
 }: GrowthSectionProps) {
   const router = useRouter();
   const todayKey = getLocalDateKey(new Date().toISOString(), timeZone);
+  const activeDoctors = doctors.filter((d) => d.is_active);
 
   const [showForm, setShowForm] = useState(
     measurements.length === 0 && canCreate,
   );
   const [chartMetric, setChartMetric] = useState<"weight" | "height">("weight");
 
+  const [entryMode, setEntryMode] = useState<"standalone" | "appointment">(
+    "standalone",
+  );
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState("");
+  const [selectedDoctorId, setSelectedDoctorId] = useState("");
   const [measuredOn, setMeasuredOn] = useState(todayKey);
+  const [measuredTime, setMeasuredTime] = useState("");
   const [weightInput, setWeightInput] = useState("");
   const [weightUnit, setWeightUnit] = useState<"kg" | "g">("kg");
   const [heightInput, setHeightInput] = useState("");
+  const [heightMethod, setHeightMethod] = useState<HeightMeasurementMethod>(
+    () => defaultHeightMethodForAge(babyBirthDate, todayKey),
+  );
   const [headInput, setHeadInput] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -92,8 +134,9 @@ export function GrowthSection({
       shortDate: `${m.measured_on.slice(8, 10)}/${m.measured_on.slice(5, 7)}`,
       value: chartMetric === "weight" ? m.weight_kg : m.height_cm,
     }))
-    .filter((p): p is { id: string; dateBr: string; shortDate: string; value: number } =>
-      p.value !== null && p.value !== undefined,
+    .filter(
+      (p): p is { id: string; dateBr: string; shortDate: string; value: number } =>
+        p.value !== null && p.value !== undefined,
     );
 
   const accessibleSummary = buildGrowthChartSummary(measurements);
@@ -113,8 +156,53 @@ export function GrowthSection({
     return Number.isNaN(num) ? null : num;
   }
 
+  function handleSelectAppointment(appointmentId: string) {
+    setSelectedAppointmentId(appointmentId);
+    const appt = appointments.find((a) => a.id === appointmentId);
+    if (appt) {
+      const localDate = getLocalDateKey(appt.scheduled_at, timeZone);
+      const localTime = formatTimeBR(appt.scheduled_at, timeZone);
+      setMeasuredOn(localDate);
+      setMeasuredTime(localTime);
+      setHeightMethod(defaultHeightMethodForAge(babyBirthDate, localDate));
+      if (appt.doctor_id) {
+        setSelectedDoctorId(appt.doctor_id);
+      }
+    }
+  }
+
+  function handleChangeMeasuredOn(nextDate: string) {
+    setMeasuredOn(nextDate);
+    setHeightMethod(defaultHeightMethodForAge(babyBirthDate, nextDate));
+  }
+
+  const previewWeightRaw = parseDecimal(weightInput);
+  const previewWeightKg =
+    previewWeightRaw !== null
+      ? weightUnit === "g"
+        ? Number((previewWeightRaw / 1000).toFixed(3))
+        : previewWeightRaw
+      : null;
+  const previewHeightCm = parseDecimal(heightInput);
+  const previewHeadCm = parseDecimal(headInput);
+  const previewAgeInDays = calculateAgeInDays(babyBirthDate, measuredOn);
+  const plausibilityWarnings = checkGrowthPlausibilityWarnings({
+    weightKg: previewWeightKg,
+    heightCm: previewHeightCm,
+    headCircumferenceCm: previewHeadCm,
+    ageInDays: previewAgeInDays,
+  });
+
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (entryMode === "appointment" && !selectedAppointmentId) {
+      onFeedback(
+        "error",
+        "Selecione uma consulta para vincular ou mude para Medição avulsa (data).",
+      );
+      return;
+    }
 
     const rawWeight = parseDecimal(weightInput);
     const weightKg =
@@ -130,9 +218,16 @@ export function GrowthSection({
       familyId,
       babyId,
       measuredOn,
+      measuredTime: measuredTime || null,
       weightKg,
       heightCm,
+      heightMeasurementMethod: heightCm !== null ? heightMethod : null,
       headCircumferenceCm,
+      appointmentId:
+        entryMode === "appointment" && selectedAppointmentId
+          ? selectedAppointmentId
+          : null,
+      doctorId: selectedDoctorId || null,
       notes,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -154,9 +249,13 @@ export function GrowthSection({
           family_id: parsed.data.familyId,
           baby_id: parsed.data.babyId,
           measured_on: parsed.data.measuredOn,
+          measured_time: parsed.data.measuredTime,
           weight_kg: parsed.data.weightKg ?? null,
           height_cm: parsed.data.heightCm ?? null,
+          height_measurement_method: parsed.data.heightMeasurementMethod,
           head_circumference_cm: parsed.data.headCircumferenceCm ?? null,
+          appointment_id: parsed.data.appointmentId,
+          doctor_id: parsed.data.doctorId,
           notes: parsed.data.notes,
           idempotency_key: parsed.data.idempotencyKey,
           created_by: userId,
@@ -167,6 +266,9 @@ export function GrowthSection({
         return;
       }
 
+      setSelectedAppointmentId("");
+      setSelectedDoctorId("");
+      setMeasuredTime("");
       setWeightInput("");
       setHeightInput("");
       setHeadInput("");
@@ -324,7 +426,73 @@ export function GrowthSection({
             onSubmit={handleCreate}
             className="mt-4 space-y-3.5 rounded-[20px] border border-[#DDD6FE] bg-[#FAF8FF] p-4"
           >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {/* Modo: Medição avulsa vs. Vincular a uma consulta */}
+            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white p-1 ring-1 ring-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => {
+                  setEntryMode("standalone");
+                  setSelectedAppointmentId("");
+                }}
+                className={`min-h-10 cursor-pointer rounded-xl px-2 text-xs font-extrabold transition ${
+                  entryMode === "standalone"
+                    ? "bg-[#7C3AED] text-white shadow-xs"
+                    : "text-[#475569] hover:bg-[#F8FAFC]"
+                }`}
+              >
+                Medição avulsa (data)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntryMode("appointment")}
+                className={`min-h-10 cursor-pointer rounded-xl px-2 text-xs font-extrabold transition ${
+                  entryMode === "appointment"
+                    ? "bg-[#7C3AED] text-white shadow-xs"
+                    : "text-[#475569] hover:bg-[#F8FAFC]"
+                }`}
+              >
+                Vincular à consulta
+              </button>
+            </div>
+
+            {entryMode === "appointment" && (
+              <div className="rounded-2xl border border-[#BAE6FD] bg-white p-3">
+                <label
+                  htmlFor="growth-appointment"
+                  className="block text-xs font-extrabold text-[#172554]"
+                >
+                  Selecione a consulta do bebê
+                </label>
+                {appointments.length === 0 ? (
+                  <p className="mt-1 text-xs text-[#64748B]">
+                    Nenhuma consulta cadastrada para {babyName} ainda. Você pode
+                    registrar a medida avulsa informando apenas a data.
+                  </p>
+                ) : (
+                  <select
+                    id="growth-appointment"
+                    value={selectedAppointmentId}
+                    onChange={(e) => handleSelectAppointment(e.target.value)}
+                    className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+                  >
+                    <option value="">Escolher consulta...</option>
+                    {appointments.map((appt) => (
+                      <option key={appt.id} value={appt.id}>
+                        {formatDateTimeBR(appt.scheduled_at, timeZone)} ·{" "}
+                        {appt.title}
+                        {appt.doctor
+                          ? ` — ${appt.doctor.full_name}`
+                          : appt.professional_name
+                            ? ` — ${appt.professional_name}`
+                            : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label
                   htmlFor="growth-date"
@@ -337,11 +505,51 @@ export function GrowthSection({
                   type="date"
                   required
                   value={measuredOn}
-                  onChange={(e) => setMeasuredOn(e.target.value)}
+                  onChange={(e) => handleChangeMeasuredOn(e.target.value)}
                   className={`mt-1 ${FORM_INPUT_CLASS}`}
                 />
               </div>
 
+              <div>
+                <label
+                  htmlFor="growth-time"
+                  className="block text-xs font-bold text-[#172554]"
+                >
+                  Hora (opcional)
+                </label>
+                <input
+                  id="growth-time"
+                  type="time"
+                  value={measuredTime}
+                  onChange={(e) => setMeasuredTime(e.target.value)}
+                  className={`mt-1 ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="growth-doctor"
+                  className="block text-xs font-bold text-[#172554]"
+                >
+                  Médico (opcional)
+                </label>
+                <select
+                  id="growth-doctor"
+                  value={selectedDoctorId}
+                  onChange={(e) => setSelectedDoctorId(e.target.value)}
+                  className={`mt-1 ${FORM_INPUT_CLASS}`}
+                >
+                  <option value="">Não vincular médico</option>
+                  {activeDoctors.map((doc) => (
+                    <option key={doc.id} value={doc.id}>
+                      {doc.full_name} (CRM {doc.crm_number}/{doc.crm_state})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label
                   htmlFor="growth-weight"
@@ -377,26 +585,6 @@ export function GrowthSection({
                   </div>
                 </div>
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="growth-height"
-                  className="block text-xs font-bold text-[#172554]"
-                >
-                  Altura / comprimento (cm, opcional)
-                </label>
-                <input
-                  id="growth-height"
-                  type="text"
-                  inputMode="decimal"
-                  value={heightInput}
-                  onChange={(e) => setHeightInput(e.target.value)}
-                  placeholder="Ex.: 66,5"
-                  className={`mt-1 ${FORM_INPUT_CLASS}`}
-                />
-              </div>
 
               <div>
                 <label
@@ -416,6 +604,70 @@ export function GrowthSection({
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="growth-height"
+                  className="block text-xs font-bold text-[#172554]"
+                >
+                  Comprimento / altura (cm, opcional)
+                </label>
+                <input
+                  id="growth-height"
+                  type="text"
+                  inputMode="decimal"
+                  value={heightInput}
+                  onChange={(e) => setHeightInput(e.target.value)}
+                  placeholder="Ex.: 66,5"
+                  className={`mt-1 ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="growth-height-method"
+                  className="block text-xs font-bold text-[#172554]"
+                >
+                  Técnica de comprimento / altura
+                </label>
+                <select
+                  id="growth-height-method"
+                  value={heightMethod}
+                  onChange={(e) =>
+                    setHeightMethod(e.target.value as HeightMeasurementMethod)
+                  }
+                  className={`mt-1 ${FORM_INPUT_CLASS}`}
+                >
+                  <option value="recumbent_length">
+                    Comprimento deitado (padrão WHO até 2 anos)
+                  </option>
+                  <option value="standing_height">
+                    Altura em pé (padrão WHO a partir de 2 anos)
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            {plausibilityWarnings.length > 0 && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-2xl border border-[#FDE68A] bg-[#FEFCE8] px-3.5 py-2.5 text-xs text-amber-950"
+              >
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                />
+                <div className="space-y-1">
+                  <p className="font-extrabold">
+                    Conferência rápida dos valores (sem diagnóstico):
+                  </p>
+                  {plausibilityWarnings.map((w) => (
+                    <p key={w}>{w}</p>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <label
@@ -580,26 +832,57 @@ export function GrowthSection({
             <ul className="space-y-2.5">
               {measurements.map((item) => {
                 const editable = canModify(item);
+                const ageDays = calculateAgeInDays(
+                  babyBirthDate,
+                  item.measured_on,
+                );
+                const ageLabel =
+                  babyBirthDate && ageDays !== null
+                    ? formatBabyAgePtBr(
+                        babyBirthDate,
+                        new Date(`${item.measured_on}T12:00:00Z`),
+                        "UTC",
+                      )
+                    : null;
+                const heightLabel = item.height_measurement_method
+                  ? HEIGHT_MEASUREMENT_METHOD_LABELS_PT_BR[
+                      item.height_measurement_method
+                    ]
+                  : "Altura";
+                const formattedTime = item.measured_time
+                  ? item.measured_time.slice(0, 5)
+                  : null;
+
                 return (
                   <li
                     key={item.id}
                     className="rounded-[20px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#059669]">
-                        {formatIsoDateBR(item.measured_on)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#059669] tabular-nums">
+                          {formatIsoDateBR(item.measured_on)}
+                          {formattedTime ? ` · ${formattedTime}` : ""}
+                        </span>
+                        {ageLabel && (
+                          <span className="rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#475569]">
+                            {ageLabel}
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[11px] text-[#64748B]">
                         Por <strong className="text-[#172554]">{item.author_name}</strong>
                       </span>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap gap-3 font-extrabold text-[#172554] tabular-nums">
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-extrabold text-[#172554] tabular-nums">
                       {item.weight_kg !== null && (
                         <span>Peso: {formatWeightPtBr(item.weight_kg)}</span>
                       )}
                       {item.height_cm !== null && (
-                        <span>Altura: {formatCmPtBr(item.height_cm)}</span>
+                        <span>
+                          {heightLabel}: {formatCmPtBr(item.height_cm)}
+                        </span>
                       )}
                       {item.head_circumference_cm !== null && (
                         <span>
@@ -607,6 +890,29 @@ export function GrowthSection({
                         </span>
                       )}
                     </div>
+
+                    {(item.appointment_title || item.doctor_label) && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {item.appointment_title && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
+                            <Calendar
+                              aria-hidden="true"
+                              className="h-3 w-3 shrink-0"
+                            />
+                            <span>Consulta: {item.appointment_title}</span>
+                          </span>
+                        )}
+                        {item.doctor_label && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
+                            <Stethoscope
+                              aria-hidden="true"
+                              className="h-3 w-3 shrink-0"
+                            />
+                            <span>{item.doctor_label}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {item.notes && (
                       <p className="mt-1.5 rounded-xl bg-white px-2.5 py-1.5 text-[#475569]">

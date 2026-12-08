@@ -799,3 +799,71 @@ export function buildGrowthChartSummary(
     parts.length > 0 ? `: ${parts.join(" e ")}` : ""
   }. Registro informativo sem diagnóstico médico.`;
 }
+
+/**
+ * Calcula a idade exata em dias corridos entre a data de nascimento (AAAA-MM-DD)
+ * e a data da medição (AAAA-MM-DD). Retorna null se inválida ou negativa.
+ */
+export function calculateAgeInDays(
+  birthDateIso: string | null | undefined,
+  measuredOnIso: string | null | undefined,
+): number | null {
+  if (!birthDateIso || !measuredOnIso) return null;
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(birthDateIso) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(measuredOnIso)
+  ) {
+    return null;
+  }
+  const birthMs = Date.parse(`${birthDateIso}T00:00:00Z`);
+  const measuredMs = Date.parse(`${measuredOnIso}T00:00:00Z`);
+  if (Number.isNaN(birthMs) || Number.isNaN(measuredMs)) return null;
+  const days = Math.round((measuredMs - birthMs) / 86_400_000);
+  return days >= 0 ? days : null;
+}
+
+/**
+ * Verificação suave de plausibilidade de digitação para 0–60 meses.
+ * Nunca diagnostica nem bloqueia o registro: apenas solicita conferência de unidade/digitação.
+ */
+export function checkGrowthPlausibilityWarnings(params: {
+  weightKg?: number | null;
+  heightCm?: number | null;
+  headCircumferenceCm?: number | null;
+  ageInDays?: number | null;
+}): string[] {
+  const warnings: string[] = [];
+  const { weightKg, heightCm, headCircumferenceCm, ageInDays } = params;
+  const isWithin5Years =
+    ageInDays === null || ageInDays === undefined || ageInDays <= 1856;
+
+  if (weightKg !== null && weightKg !== undefined && isWithin5Years) {
+    if (weightKg < 1.0 || weightKg > 35) {
+      warnings.push(
+        `Confira o peso informado (${formatWeightPtBr(weightKg)}): verifique se a unidade (kg ou g) e a vírgula estão corretas.`,
+      );
+    }
+  }
+
+  if (heightCm !== null && heightCm !== undefined && isWithin5Years) {
+    if (heightCm < 35 || heightCm > 135) {
+      warnings.push(
+        `Confira o comprimento/altura informado (${formatCmPtBr(heightCm)}): verifique se o valor em centímetros está correto.`,
+      );
+    }
+  }
+
+  if (
+    headCircumferenceCm !== null &&
+    headCircumferenceCm !== undefined &&
+    isWithin5Years
+  ) {
+    if (headCircumferenceCm < 25 || headCircumferenceCm > 60) {
+      warnings.push(
+        `Confira o perímetro cefálico informado (${formatCmPtBr(headCircumferenceCm)}): verifique se o valor em centímetros está correto.`,
+      );
+    }
+  }
+
+  return warnings;
+}
