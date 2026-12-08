@@ -130,8 +130,9 @@ export function AcceptInviteClient({
               Validade
             </dt>
             <dd className="mt-0.5 text-xs tabular-nums text-[#64748B]">
-              {formatDateTimeBR(preview.expires_at, DEFAULT_TIMEZONE)} (horário
-              de Brasília)
+              {preview.expires_at
+                ? `${formatDateTimeBR(preview.expires_at, DEFAULT_TIMEZONE)} (horário de Brasília)`
+                : "Indefinido (sem prazo de expiração)"}
             </dd>
           </div>
         </div>

@@ -311,7 +311,7 @@ export function FamilyWorkspace({
   // Convidar participante
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<FamilyRole>("caregiver");
-  const [inviteHours, setInviteHours] = useState<number>(72);
+  const [inviteHours, setInviteHours] = useState<number | null>(72);
   const [invitePerms, setInvitePerms] = useState<FamilyPermissions>({
     ...DEFAULT_ROLE_PERMISSIONS.caregiver,
   });
@@ -1587,16 +1587,28 @@ export function FamilyWorkspace({
                           </label>
                           <select
                             id="inviteHours"
-                            value={inviteHours}
+                            value={inviteHours === null ? "" : String(inviteHours)}
                             onChange={(e) =>
-                              setInviteHours(Number(e.target.value))
+                              setInviteHours(
+                                e.target.value === ""
+                                  ? null
+                                  : Number(e.target.value),
+                              )
                             }
                             className={`mt-1.5 ${FORM_INPUT_CLASS}`}
                           >
-                            <option value={24}>24 horas</option>
-                            <option value={72}>3 dias (72h)</option>
-                            <option value={168}>7 dias</option>
+                            <option value="24">24 horas</option>
+                            <option value="72">3 dias (72h)</option>
+                            <option value="168">7 dias</option>
+                            <option value="720">30 dias</option>
+                            <option value="">Indefinido (sem expiração)</option>
                           </select>
+                          {inviteHours === null && (
+                            <p className="mt-1 text-[11px] text-[#64748B]">
+                              Uso único, vinculado ao e-mail convidado e
+                              revogável a qualquer momento.
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -1688,10 +1700,12 @@ export function FamilyWorkspace({
                                     </strong>{" "}
                                     · Validade:{" "}
                                     <span className="tabular-nums">
-                                      {formatDateTimeBR(
-                                        inv.expires_at,
-                                        displayTimezone,
-                                      )}
+                                      {inv.expires_at
+                                        ? formatDateTimeBR(
+                                            inv.expires_at,
+                                            displayTimezone,
+                                          )
+                                        : "Indefinido (até revogar)"}
                                     </span>
                                   </p>
                                 </div>

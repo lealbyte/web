@@ -128,7 +128,8 @@ export const createInvitationSchema = z.object({
     .number()
     .int()
     .min(1, "Validade mínima de 1 hora.")
-    .max(168, "Validade máxima de 7 dias (168 horas).")
+    .max(720, "Validade máxima de 30 dias (720 horas).")
+    .nullable()
     .default(72),
 });
 

@@ -73,23 +73,45 @@ describe("@babycare/validation", () => {
       }).success,
     ).toBe(false);
 
+    const baseInvite = {
+      familyId: "11111111-1111-4111-8111-111111111111",
+      invitedEmail: "baba.teste@exemplo.com",
+      role: "caregiver" as const,
+      allBabiesAccess: true,
+      permissions: {
+        canCreateEvents: true,
+        canEditOwnEvents: true,
+        canEditAnyEvent: false,
+        canUploadPhotos: true,
+        canViewHealthNotes: true,
+        canManageBabies: false,
+      },
+    };
+
     expect(
-      createInvitationSchema.safeParse({
-        familyId: "11111111-1111-4111-8111-111111111111",
-        invitedEmail: "baba.teste@exemplo.com",
-        role: "caregiver",
-        allBabiesAccess: true,
-        permissions: {
-          canCreateEvents: true,
-          canEditOwnEvents: true,
-          canEditAnyEvent: false,
-          canUploadPhotos: true,
-          canViewHealthNotes: true,
-          canManageBabies: false,
-        },
-        expiresInHours: 72,
-      }).success,
+      createInvitationSchema.safeParse({ ...baseInvite, expiresInHours: 72 })
+        .success,
     ).toBe(true);
+
+    // 30 dias (720h) e Indefinido (null)
+    expect(
+      createInvitationSchema.safeParse({ ...baseInvite, expiresInHours: 720 })
+        .success,
+    ).toBe(true);
+    const indefinite = createInvitationSchema.safeParse({
+      ...baseInvite,
+      expiresInHours: null,
+    });
+    expect(indefinite.success).toBe(true);
+    if (indefinite.success) {
+      expect(indefinite.data.expiresInHours).toBeNull();
+    }
+
+    // Acima de 30 dias (721h) deve ser rejeitado
+    expect(
+      createInvitationSchema.safeParse({ ...baseInvite, expiresInHours: 721 })
+        .success,
+    ).toBe(false);
   });
 
   it("aplica limite de 5 MB e formatos seguros para upload de fotos", () => {

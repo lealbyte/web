@@ -342,7 +342,7 @@ export interface FamilyInvitationRecord {
   all_babies_access: boolean;
   permissions: FamilyPermissions;
   status: InvitationStatus;
-  expires_at: string;
+  expires_at: string | null;
   created_at: string;
   accepted_at: string | null;
   revoked_at: string | null;
@@ -353,7 +353,7 @@ export interface InvitationPreview {
   family_name: string;
   role: FamilyRole;
   invited_email_masked: string;
-  expires_at: string;
+  expires_at: string | null;
   status: InvitationStatus;
   is_expired: boolean;
 }
