@@ -5,6 +5,7 @@ import {
   Bell,
   Calendar,
   ChartNoAxesCombined,
+  ChevronRight,
   ClipboardList,
   Clock,
   Download,
@@ -1047,15 +1048,21 @@ export function FamilyWorkspace({
           />
         ))}
 
-      {/* 4. RELATÓRIOS — Tela 17 (Hoje / Semana / Mês com gráficos SVG acessíveis) */}
+      {/* 4. RELATÓRIOS — Tela 17 (Filtros globais, gráficos interativos, médias diárias e comparativos) */}
       {activeNav === "reports" &&
         activeMembership &&
         (selectedBaby ? (
           <ReportsSection
+            familyId={activeMembership.family.id}
+            familyName={activeMembership.family.name}
+            babies={activeBabies}
+            selectedBabyId={selectedBaby.id}
             babyName={selectedBaby.nickname || selectedBaby.name}
             timeZone={displayTimezone}
-            events={timelineEvents}
+            members={members}
+            initialEvents={timelineEvents}
             canRegisterEvents={canRegisterEvents}
+            onSelectBaby={handleBabySwitch}
             onOpenRegister={() => setRegisterModalOpen(true)}
           />
         ) : (
@@ -1070,9 +1077,45 @@ export function FamilyWorkspace({
           />
         ))}
 
-      {/* 5. MAIS — Tela 19 (Central de funcionalidades reais conectadas ao Supabase) */}
+      {/* 5. MAIS — Tela 19 (Relatórios em nível destacado fora de Mais e Configurações) */}
       {activeNav === "more" && (
         <div className="space-y-5">
+          {/* Bloco destacado de Relatórios FORA de Mais e Configurações */}
+          {activeMembership && selectedBaby && (
+            <button
+              type="button"
+              onClick={() => setActiveNav("reports")}
+              className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-[24px] border border-[#DDD6FE] bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] p-5 text-left text-white shadow-[0_10px_24px_-6px_rgba(124,58,237,0.38)] transition hover:brightness-[1.03] active:scale-[0.995]"
+            >
+              <div className="flex min-w-0 items-center gap-3.5">
+                <span
+                  aria-hidden="true"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/25"
+                >
+                  <ChartNoAxesCombined className="h-6 w-6" />
+                </span>
+                <div className="min-w-0">
+                  <span className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                    Análises da rotina
+                  </span>
+                  <h2 className="mt-1 text-lg font-extrabold leading-tight">
+                    Relatórios · {selectedBaby.nickname || selectedBaby.name}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-white/90">
+                    Filtros por data e categorias, gráficos interativos, médias
+                    diárias e comparativo de períodos.
+                  </p>
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition group-hover:translate-x-0.5"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </span>
+            </button>
+          )}
+
           <section className="rounded-[24px] border border-[#E2E8F0] bg-white p-5 shadow-[0_2px_12px_-2px_rgba(23,37,84,0.05)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1080,24 +1123,11 @@ export function FamilyWorkspace({
                   Mais e Configurações
                 </h1>
                 <p className="text-xs text-[#64748B]">
-                  Relatórios, bebês, família, fotos privadas, passagem de turno,
-                  notificações e LGPD.
+                  Bebês, família, fotos privadas, passagem de turno, notificações
+                  e LGPD.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {activeMembership && selectedBaby && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveNav("reports")}
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#7C3AED] bg-[#7C3AED] px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#6D28D9]"
-                  >
-                    <ChartNoAxesCombined
-                      aria-hidden="true"
-                      className="h-4 w-4"
-                    />
-                    <span>Relatórios</span>
-                  </button>
-                )}
                 {activeMembership && selectedBaby && (
                   <button
                     type="button"
