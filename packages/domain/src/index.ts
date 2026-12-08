@@ -875,5 +875,6 @@ export * from "./vaccines/catalog";
 export * from "./vaccines/schedules";
 export * from "./vaccines/engine";
 export * from "./reports/filters";
+export * from "./reports/analytics";
 
 
