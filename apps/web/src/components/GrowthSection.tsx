@@ -1099,6 +1099,7 @@ export function GrowthSection({
 
         {/* Gráficos oficiais WHO (Peso, Comprimento/Estatura e Perímetro Cefálico) */}
         <WhoGrowthCharts
+          babyId={babyId}
           babyName={babyName}
           babyBirthDate={babyBirthDate}
           whoReferenceSex={whoReferenceSex}

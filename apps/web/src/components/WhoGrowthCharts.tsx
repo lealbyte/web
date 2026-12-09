@@ -2,11 +2,14 @@
 
 import {
   AlertCircle,
+  ArrowDownRight,
+  ArrowUpRight,
   Calendar,
   ChevronLeft,
   ChevronRight,
   Info,
   Lock,
+  Minus,
   Ruler,
   Scale,
   Stethoscope,
@@ -19,15 +22,18 @@ import {
   type WhoReferenceSex,
 } from "@babycare/types";
 import {
+  GROWTH_FIRST_MEASUREMENT_MESSAGE,
   WHO_CLINICAL_DISCLAIMER,
   WHO_INDICATOR_META_PT_BR,
   WHO_MAX_AGE_DAYS,
   WHO_MISSING_SEX_MESSAGE,
   WHO_STANDARDS_VERSION,
+  buildGrowthMeasurementComparison,
   buildWhoReferenceCurveSeries,
   calculateAgeInDays,
   calculateDefaultWhoMonthRange,
   calculateWhoZScoreAndPercentile,
+  compareGrowthMeasurementsChronologically,
   formatBabyAgePtBr,
   formatCmPtBr,
   formatIsoDateBR,
@@ -36,12 +42,14 @@ import {
   formatWhoZScorePtBr,
   getWhoReferenceSexLegendPtBr,
   whoMonthToDay,
+  type GrowthDeltaIndicatorKey,
   type WhoCurvePoint,
   type WhoIndicator,
   type WhoZCurveLevel,
 } from "@babycare/domain";
 
 interface WhoGrowthChartsProps {
+  babyId: string;
   babyName: string;
   babyBirthDate: string | null;
   whoReferenceSex: WhoReferenceSex | null;
@@ -176,6 +184,14 @@ function buildBandPolygon(
   );
 }
 
+function mapWhoIndicatorToDeltaKey(
+  indicator: WhoIndicator,
+): GrowthDeltaIndicatorKey {
+  if (indicator === "weight_for_age") return "weight";
+  if (indicator === "length_height_for_age") return "height";
+  return "head_circumference";
+}
+
 /**
  * Gráficos oficiais de crescimento WHO Child Growth Standards 2006 (0–60 meses).
  * Carrega estritamente os datasets oficiais do sexo de referência selecionado (Menina ou Menino),
@@ -183,6 +199,7 @@ function buildBandPolygon(
  * Nunca usa curva unissex, nunca mistura sexos, nunca extrapola após 60 meses e nunca diagnostica.
  */
 export function WhoGrowthCharts({
+  babyId,
   babyName,
   babyBirthDate,
   whoReferenceSex,
@@ -311,6 +328,9 @@ export function WhoGrowthCharts({
     maxMonths,
   });
 
+  // Isolamento estrito por criança (nunca misturar medições de bebês diferentes)
+  const sameBabyMeasurements = measurements.filter((m) => m.baby_id === babyId);
+
   // Medições válidas ordenadas cronologicamente para o indicador ativo
   const allIndicatorEvaluated: Array<{
     measurement: BabyGrowthMeasurementRecord;
@@ -318,7 +338,7 @@ export function WhoGrowthCharts({
     rawValue: number;
   }> = [];
 
-  for (const m of measurements) {
+  for (const m of sameBabyMeasurements) {
     const raw = getRawValueForIndicator(m, activeIndicator);
     if (raw === null || raw === undefined) continue;
     const ageInDays = calculateAgeInDays(babyBirthDate, m.measured_on);
@@ -326,7 +346,7 @@ export function WhoGrowthCharts({
   }
 
   allIndicatorEvaluated.sort((a, b) =>
-    a.measurement.measured_on.localeCompare(b.measurement.measured_on),
+    compareGrowthMeasurementsChronologically(a.measurement, b.measurement),
   );
 
   const validWhoMeasurements = allIndicatorEvaluated.filter(
@@ -387,7 +407,7 @@ export function WhoGrowthCharts({
     });
   }
 
-  // Ponto selecionado no tooltip (padrão: último ponto plotado)
+  // Ponto selecionado (padrão: último ponto plotado)
   const storedSelectedId = selectedIdByIndicator[activeIndicator];
   const selectedIndex = (() => {
     if (plotted.length === 0) return -1;
@@ -400,6 +420,17 @@ export function WhoGrowthCharts({
     return plotted.length - 1;
   })();
   const selectedPoint = selectedIndex >= 0 ? plotted[selectedIndex]! : null;
+
+  // Variação descritiva dos 3 indicadores (peso, altura/comprimento e perímetro cefálico)
+  // sempre usando todo o histórico da mesma criança ordenado por data/hora real
+  const selectedComparison = selectedPoint
+    ? buildGrowthMeasurementComparison({
+        measurements: sameBabyMeasurements,
+        selectedMeasurementId: selectedPoint.measurement.id,
+        babyId,
+      })
+    : null;
+  const activeDeltaKey = mapWhoIndicatorToDeltaKey(activeIndicator);
 
   // Escala do eixo Y (cobrindo curvas -3 a +3 no recorte selecionado e todos os pontos reais)
   const curveMin =
@@ -516,7 +547,7 @@ export function WhoGrowthCharts({
         {INDICATORS.map((ind) => {
           const meta = WHO_INDICATOR_META_PT_BR[ind];
           const active = activeIndicator === ind;
-          const count = measurements.filter(
+          const count = sameBabyMeasurements.filter(
             (m) => getRawValueForIndicator(m, ind) !== null,
           ).length;
           return (
@@ -898,8 +929,8 @@ export function WhoGrowthCharts({
             );
           })}
 
-          {/* Pontos reais medidos (clicáveis/tocáveis) */}
-          {plotted.map((pt) => {
+          {/* Pontos reais medidos (clicáveis/tocáveis e acessíveis por teclado) */}
+          {plotted.map((pt, ptIdx) => {
             const cx = xForDay(pt.ageInDays);
             const cy = yForVal(pt.plotValue);
             const isSelected = selectedPoint?.measurement.id === pt.measurement.id;
@@ -908,7 +939,8 @@ export function WhoGrowthCharts({
                 key={pt.measurement.id}
                 role="button"
                 tabIndex={0}
-                aria-label={`Medição em ${formatIsoDateBR(pt.measurement.measured_on)}: ${formatIndicatorValue(pt.rawValue, activeIndicator)}, escore-z ${formatWhoZScorePtBr(pt.zScore)}, percentil ${formatWhoPercentilePtBr(pt.percentile)}`}
+                aria-pressed={isSelected}
+                aria-label={`Selecionar medição em ${formatIsoDateBR(pt.measurement.measured_on)}: ${formatIndicatorValue(pt.rawValue, activeIndicator)}, escore-z ${formatWhoZScorePtBr(pt.zScore)}, percentil ${formatWhoPercentilePtBr(pt.percentile)}`}
                 onClick={() =>
                   setSelectedIdByIndicator((prev) => ({
                     ...prev,
@@ -922,25 +954,51 @@ export function WhoGrowthCharts({
                       ...prev,
                       [activeIndicator]: pt.measurement.id,
                     }));
+                  } else if (e.key === "ArrowLeft" && ptIdx > 0) {
+                    e.preventDefault();
+                    setSelectedIdByIndicator((prev) => ({
+                      ...prev,
+                      [activeIndicator]: plotted[ptIdx - 1]!.measurement.id,
+                    }));
+                  } else if (
+                    e.key === "ArrowRight" &&
+                    ptIdx < plotted.length - 1
+                  ) {
+                    e.preventDefault();
+                    setSelectedIdByIndicator((prev) => ({
+                      ...prev,
+                      [activeIndicator]: plotted[ptIdx + 1]!.measurement.id,
+                    }));
                   }
                 }}
                 className="cursor-pointer focus:outline-none"
               >
                 {/* Alvo de toque amplo para mobile */}
-                <circle cx={cx} cy={cy} r="14" fill="transparent" />
+                <circle cx={cx} cy={cy} r="15" fill="transparent" />
                 {isSelected && (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r="9"
-                    fill="#7C3AED"
-                    fillOpacity="0.18"
-                  />
+                  <>
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r="11"
+                      fill="#7C3AED"
+                      fillOpacity="0.16"
+                    />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r="8"
+                      fill="none"
+                      stroke="#7C3AED"
+                      strokeWidth="1.6"
+                      strokeDasharray="2 2"
+                    />
+                  </>
                 )}
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={isSelected ? "5.5" : "4.5"}
+                  r={isSelected ? "5.8" : "4.5"}
                   fill={isSelected ? "#7C3AED" : "#4F46E5"}
                   stroke="#FFFFFF"
                   strokeWidth="2"
@@ -993,24 +1051,66 @@ export function WhoGrowthCharts({
         )}
       </div>
 
-      {/* Painel interativo de detalhe da medição selecionada (Tooltip acessível em Mobile e Desktop) */}
+      {/* Painel “Detalhes da medição” imediatamente abaixo do gráfico */}
       {selectedPoint ? (
-        <div className="mt-3 rounded-2xl border border-[#DDD6FE] bg-white p-3.5 text-xs shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-full bg-[#F5F3FF] px-2.5 py-0.5 text-[11px] font-extrabold text-[#6D28D9] tabular-nums">
-                {formatIsoDateBR(selectedPoint.measurement.measured_on)}
-                {selectedPoint.measurement.measured_time
-                  ? ` · ${selectedPoint.measurement.measured_time.slice(0, 5)}`
-                  : ""}
-              </span>
-              <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-bold text-[#475569]">
-                {selectedPoint.ageLabel} ({selectedPoint.ageInDays} dias)
-              </span>
+        <section
+          aria-label="Detalhes da medição"
+          aria-live="polite"
+          className="mt-3 rounded-2xl border border-[#DDD6FE] bg-white p-3.5 text-xs shadow-2xs sm:p-4"
+        >
+          {/* Cabeçalho da medição selecionada */}
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#F1F5F9] pb-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h4 className="text-sm font-extrabold text-[#172554]">
+                  Detalhes da medição
+                </h4>
+                <span className="rounded-full bg-[#F5F3FF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#6D28D9]">
+                  Ponto selecionado em {indicatorMeta.shortTitle}
+                </span>
+              </div>
+
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full bg-[#EDE9FE] px-2.5 py-0.5 text-[11px] font-extrabold text-[#5B21B6] tabular-nums">
+                  {formatIsoDateBR(selectedPoint.measurement.measured_on)}
+                  {selectedPoint.measurement.measured_time
+                    ? ` · ${selectedPoint.measurement.measured_time.slice(0, 5)}`
+                    : ""}
+                </span>
+                <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-bold text-[#475569]">
+                  Idade na medição: {selectedPoint.ageLabel} (
+                  {selectedPoint.ageInDays} dias)
+                </span>
+                {selectedPoint.measurement.appointment_id ||
+                selectedPoint.measurement.appointment_title ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
+                    <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
+                    <span>
+                      Consulta médica
+                      {selectedPoint.measurement.appointment_title
+                        ? `: ${selectedPoint.measurement.appointment_title}`
+                        : ""}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-bold text-[#475569]">
+                    Medição avulsa
+                  </span>
+                )}
+                {selectedPoint.measurement.doctor_label && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
+                    <Stethoscope
+                      aria-hidden="true"
+                      className="h-3 w-3 shrink-0"
+                    />
+                    <span>{selectedPoint.measurement.doctor_label}</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             {plotted.length > 1 && (
-              <div className="inline-flex items-center gap-1">
+              <div className="inline-flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   aria-label="Medição anterior no gráfico"
@@ -1052,78 +1152,218 @@ export function WhoGrowthCharts({
             )}
           </div>
 
-          <div className="mt-2.5 grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-[#F8FAFC] p-2.5">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
-                Valor medido
-              </p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#172554] tabular-nums">
-                {formatIndicatorValue(selectedPoint.rawValue, activeIndicator)}
+          {/* Bloco 1 — Evolução descritiva entre medidas (3 indicadores independentes) */}
+          {selectedComparison && (
+            <div className="mt-3">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#475569]">
+                  Evolução em relação à medição anterior
+                </p>
+                <span className="text-[10px] font-semibold text-[#64748B]">
+                  Comparação individual por indicador
+                </span>
+              </div>
+
+              {selectedComparison.isFirstMeasurementOverall && (
+                <p className="mt-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px] font-semibold text-[#475569]">
+                  {GROWTH_FIRST_MEASUREMENT_MESSAGE}
+                </p>
+              )}
+
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {selectedComparison.orderedIndicators.map((item) => {
+                  const isActiveSeries = item.indicator === activeDeltaKey;
+                  const IndicatorIcon =
+                    item.indicator === "weight"
+                      ? Scale
+                      : item.indicator === "height"
+                        ? Ruler
+                        : TrendingUp;
+
+                  return (
+                    <div
+                      key={item.indicator}
+                      data-testid={`growth-delta-${item.indicator}`}
+                      className={`rounded-2xl border p-3 ${
+                        isActiveSeries
+                          ? "border-[#C4B5FD] bg-[#FAF5FF]/70"
+                          : "border-[#E2E8F0] bg-[#F8FAFC]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#172554]">
+                          <IndicatorIcon
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 text-[#6D28D9]"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.status === "compared" && item.direction && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              item.direction === "up"
+                                ? "bg-[#EEF2FF] text-[#3730A3]"
+                                : item.direction === "down"
+                                  ? "bg-[#F1F5F9] text-[#334155]"
+                                  : "bg-[#F1F5F9] text-[#475569]"
+                            }`}
+                          >
+                            {item.direction === "up" ? (
+                              <ArrowUpRight
+                                aria-hidden="true"
+                                className="h-3 w-3 shrink-0"
+                              />
+                            ) : item.direction === "down" ? (
+                              <ArrowDownRight
+                                aria-hidden="true"
+                                className="h-3 w-3 shrink-0"
+                              />
+                            ) : (
+                              <Minus
+                                aria-hidden="true"
+                                className="h-3 w-3 shrink-0"
+                              />
+                            )}
+                            <span>{item.directionLabel}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {item.status === "missing_current" ? (
+                        <p className="mt-2 text-xs font-semibold text-[#64748B]">
+                          {item.emptyMessage}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="mt-1.5 text-base font-extrabold text-[#172554] tabular-nums">
+                            {item.currentFormatted}
+                          </p>
+
+                          {item.status === "compared" ? (
+                            <div className="mt-1.5 space-y-0.5 border-t border-[#E2E8F0]/80 pt-1.5 text-[11px]">
+                              <p className="text-[#475569] tabular-nums">
+                                Anterior:{" "}
+                                <strong className="text-[#172554]">
+                                  {item.previousFormatted}
+                                </strong>{" "}
+                                {item.previousMeasuredOn
+                                  ? `em ${formatIsoDateBR(item.previousMeasuredOn)}`
+                                  : ""}
+                              </p>
+                              <p className="font-extrabold text-[#1E293B] tabular-nums">
+                                Variação:{" "}
+                                <span
+                                  className={
+                                    item.direction === "up"
+                                      ? "text-[#4338CA]"
+                                      : item.direction === "down"
+                                        ? "text-[#334155]"
+                                        : "text-[#475569]"
+                                  }
+                                >
+                                  {item.deltaFormatted}
+                                </span>
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="mt-1.5 border-t border-[#E2E8F0]/80 pt-1.5 text-[11px] font-medium text-[#64748B]">
+                              {item.emptyMessage}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="mt-2 text-[10px] text-[#64748B]">
+                Variação descritiva entre duas medidas registradas; não
+                constitui avaliação clínica nem classificação de saúde.
               </p>
             </div>
-            <div className="rounded-xl bg-[#ECFDF5] p-2.5">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#047857]">
-                Escore-z (WHO)
+          )}
+
+          {/* Bloco 2 — Referência OMS (WHO) claramente separada das variações */}
+          <div className="mt-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]/80 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#047857]">
+                Referência OMS (WHO) · {indicatorMeta.shortTitle}
               </p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#065F46] tabular-nums">
-                {formatWhoZScorePtBr(selectedPoint.zScore)}
-              </p>
+              <span className="text-[10px] font-bold text-[#64748B]">
+                {sexLegend}
+              </span>
             </div>
-            <div className="rounded-xl bg-[#EFF6FF] p-2.5">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#1D4ED8]">
-                Percentil
-              </p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#1E3A8A] tabular-nums">
-                {formatWhoPercentilePtBr(selectedPoint.percentile)}
-              </p>
+
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <div className="rounded-xl bg-white p-2.5 ring-1 ring-[#E2E8F0]">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
+                  Valor plotado
+                </p>
+                <p className="mt-0.5 text-sm font-extrabold text-[#172554] tabular-nums">
+                  {formatIndicatorValue(
+                    selectedPoint.rawValue,
+                    activeIndicator,
+                  )}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#ECFDF5] p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#047857]">
+                  Escore-z (WHO)
+                </p>
+                <p className="mt-0.5 text-sm font-extrabold text-[#065F46] tabular-nums">
+                  {formatWhoZScorePtBr(selectedPoint.zScore)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#EFF6FF] p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#1D4ED8]">
+                  Percentil
+                </p>
+                <p className="mt-0.5 text-sm font-extrabold text-[#1E3A8A] tabular-nums">
+                  {formatWhoPercentilePtBr(selectedPoint.percentile)}
+                </p>
+              </div>
             </div>
+
+            {/* Técnica de comprimento/altura e eventual correção metodológica WHO de 0,7 cm */}
+            {activeIndicator === "length_height_for_age" &&
+              selectedPoint.measurement.height_measurement_method && (
+                <p className="mt-2 text-[11px] text-[#475569]">
+                  <strong className="text-[#172554]">Técnica:</strong>{" "}
+                  {
+                    HEIGHT_MEASUREMENT_METHOD_LABELS_PT_BR[
+                      selectedPoint.measurement.height_measurement_method
+                    ]
+                  }
+                  {selectedPoint.methodAdjustmentCm !== 0 && (
+                    <>
+                      {" "}
+                      (ajuste metodológico WHO de{" "}
+                      {selectedPoint.methodAdjustmentCm > 0
+                        ? "+0,7 cm"
+                        : "-0,7 cm"}{" "}
+                      aplicado apenas ao cálculo de referência; valor salvo
+                      mantido em {formatCmPtBr(selectedPoint.rawValue)}).
+                    </>
+                  )}
+                </p>
+              )}
           </div>
 
-          {/* Técnica de comprimento/altura e eventual correção metodológica WHO de 0,7 cm */}
-          {activeIndicator === "length_height_for_age" &&
-            selectedPoint.measurement.height_measurement_method && (
-              <p className="mt-2 text-[11px] text-[#475569]">
-                <strong className="text-[#172554]">Técnica:</strong>{" "}
-                {
-                  HEIGHT_MEASUREMENT_METHOD_LABELS_PT_BR[
-                    selectedPoint.measurement.height_measurement_method
-                  ]
-                }
-                {selectedPoint.methodAdjustmentCm !== 0 && (
-                  <>
-                    {" "}
-                    (ajuste metodológico WHO de{" "}
-                    {selectedPoint.methodAdjustmentCm > 0 ? "+0,7 cm" : "-0,7 cm"}{" "}
-                    aplicado apenas ao cálculo de referência; valor salvo mantido
-                    em {formatCmPtBr(selectedPoint.rawValue)}).
-                  </>
-                )}
-              </p>
-            )}
-
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-[#64748B]">
-            {selectedPoint.measurement.appointment_title && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-bold text-[#1D4ED8]">
-                <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
-                <span>
-                  Consulta: {selectedPoint.measurement.appointment_title}
-                </span>
-              </span>
-            )}
-            {selectedPoint.measurement.doctor_label && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2.5 py-0.5 font-bold text-[#6D28D9]">
-                <Stethoscope aria-hidden="true" className="h-3 w-3 shrink-0" />
-                <span>{selectedPoint.measurement.doctor_label}</span>
-              </span>
-            )}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
             <span>
               Registrado por{" "}
               <strong className="text-[#172554]">
                 {selectedPoint.measurement.author_name}
               </strong>
             </span>
+            {plotted.length > 1 && (
+              <span className="text-[10px]">
+                Toque em outro ponto do gráfico ou use as setas para comparar
+              </span>
+            )}
           </div>
-        </div>
+        </section>
       ) : (
         <p className="mt-3 rounded-2xl border border-dashed border-[#CBD5E1] bg-white px-3.5 py-3 text-center text-xs text-[#64748B]">
           Nenhuma medição de{" "}
