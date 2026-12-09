@@ -291,6 +291,10 @@ export function FamilyWorkspace({
     selectedBaby ? "home" : "more",
   );
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [activeNav]);
+
   const [healthSubTab, setHealthSubTab] = useState<
     "vaccines" | "growth" | "appointments" | "doctors"
   >(canViewHealthNotes ? "vaccines" : "appointments");

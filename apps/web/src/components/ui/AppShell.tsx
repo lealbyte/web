@@ -43,6 +43,19 @@ export function AppShell({
   children,
   footer,
 }: AppShellProps) {
+  function handleSelectTab(tab: PrimaryNavTab) {
+    const isSameTab = tab === activeTab;
+    onSelectTab(tab);
+
+    if (typeof window !== "undefined") {
+      const behavior: ScrollBehavior = isSameTab ? "smooth" : "auto";
+      window.scrollTo({ top: 0, left: 0, behavior });
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, left: 0, behavior });
+      });
+    }
+  }
+
   const desktopNavItems: Array<{
     id: PrimaryNavTab;
     label: string;
@@ -121,7 +134,7 @@ export function AppShell({
                     key={item.id}
                     type="button"
                     aria-current={active ? "page" : undefined}
-                    onClick={() => onSelectTab(item.id)}
+                    onClick={() => handleSelectTab(item.id)}
                     className={`flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left transition ${
                       active
                         ? "bg-[#F3EEFF] text-[#7C3AED]"
@@ -165,7 +178,7 @@ export function AppShell({
       <BottomNavigation
         activeTab={activeTab}
         canRegister={canRegister}
-        onSelectTab={onSelectTab}
+        onSelectTab={handleSelectTab}
         onOpenRegister={onOpenRegister}
         hidden={hideBottomNav}
       />
