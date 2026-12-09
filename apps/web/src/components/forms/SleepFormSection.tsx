@@ -300,6 +300,7 @@ interface SleepFormSectionProps {
   sleepEndLocal: string;
   timeZone: string;
   todaySleepEvents: TimelineEventRecord[];
+  isEditing?: boolean;
   onSleepModeChange: (mode: "now" | "retro") => void;
   onSleepTypeChange: (type: SleepType) => void;
   onSleepLocationChange: (loc: string) => void;
@@ -308,7 +309,7 @@ interface SleepFormSectionProps {
 }
 
 /**
- * Tela 08 (Modos Iniciar e Manual) — Paleta roxo/lilás, prévia de duração e histórico do dia.
+ * Tela 08 (Modos Iniciar, Manual e Edição) — Paleta roxo/lilás, prévia de duração e histórico do dia.
  */
 export function SleepFormSection({
   sleepMode,
@@ -318,13 +319,14 @@ export function SleepFormSection({
   sleepEndLocal,
   timeZone,
   todaySleepEvents,
+  isEditing = false,
   onSleepModeChange,
   onSleepTypeChange,
   onSleepLocationChange,
   onSleepStartLocalChange,
   onSleepEndLocalChange,
 }: SleepFormSectionProps) {
-  // Calcula prévia da duração no modo manual (suporta atravessar meia-noite e alerta duração negativa)
+  // Calcula prévia da duração no modo manual/concluído (suporta atravessar meia-noite e alerta duração negativa)
   let manualDurationPreview: { text: string; isError: boolean } | null = null;
   if (sleepMode === "retro" && sleepStartLocal && sleepEndLocal) {
     try {
@@ -350,40 +352,42 @@ export function SleepFormSection({
 
   return (
     <div className="space-y-4">
-      <SleepIllustration isSleeping={false} />
+      <SleepIllustration isSleeping={isEditing && sleepMode === "now"} />
 
-      {/* Alternância Iniciar agora vs Registro manual */}
+      {/* Alternância Iniciar agora / Em andamento vs Registro manual / Sono concluído */}
       <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#F3EEFF] p-1">
         <button
           type="button"
-          aria-pressed={sleepMode === "now"}
-          onClick={() => onSleepModeChange("now")}
+          aria-pressed={isEditing ? sleepMode === "retro" : sleepMode === "now"}
+          onClick={() => onSleepModeChange(isEditing ? "retro" : "now")}
           className={`min-h-11 cursor-pointer rounded-xl px-3 py-2 text-xs font-extrabold transition ${
-            sleepMode === "now"
+            (isEditing ? sleepMode === "retro" : sleepMode === "now")
               ? "bg-[#7C3AED] text-white shadow-xs"
               : "text-[#5B21B6] hover:bg-white/60"
           }`}
         >
-          Começou agora
+          {isEditing ? "Sono concluído" : "Começou agora"}
         </button>
         <button
           type="button"
-          aria-pressed={sleepMode === "retro"}
-          onClick={() => onSleepModeChange("retro")}
+          aria-pressed={isEditing ? sleepMode === "now" : sleepMode === "retro"}
+          onClick={() => onSleepModeChange(isEditing ? "now" : "retro")}
           className={`min-h-11 cursor-pointer rounded-xl px-3 py-2 text-xs font-extrabold transition ${
-            sleepMode === "retro"
+            (isEditing ? sleepMode === "now" : sleepMode === "retro")
               ? "bg-[#7C3AED] text-white shadow-xs"
               : "text-[#5B21B6] hover:bg-white/60"
           }`}
         >
-          Registro manual
+          {isEditing ? "Em andamento" : "Registro manual"}
         </button>
       </div>
 
-      {/* Horários no modo manual */}
-      {sleepMode === "retro" && (
+      {/* Horários no modo manual ou edição */}
+      {(isEditing || sleepMode === "retro") && (
         <div className="space-y-2.5 rounded-[20px] border border-[#DDD6FE] bg-[#FAF8FF] p-3.5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div
+            className={`grid grid-cols-1 gap-3 ${sleepMode === "retro" ? "sm:grid-cols-2" : ""}`}
+          >
             <div>
               <label
                 htmlFor="sleep-start-local"
@@ -400,23 +404,32 @@ export function SleepFormSection({
                 className={`mt-1 ${FORM_INPUT_CLASS}`}
               />
             </div>
-            <div>
-              <label
-                htmlFor="sleep-end-local"
-                className="block text-xs font-bold text-[#172554]"
-              >
-                Término *
-              </label>
-              <input
-                id="sleep-end-local"
-                type="datetime-local"
-                required
-                value={sleepEndLocal}
-                onChange={(e) => onSleepEndLocalChange(e.target.value)}
-                className={`mt-1 ${FORM_INPUT_CLASS}`}
-              />
-            </div>
+            {sleepMode === "retro" && (
+              <div>
+                <label
+                  htmlFor="sleep-end-local"
+                  className="block text-xs font-bold text-[#172554]"
+                >
+                  Término *
+                </label>
+                <input
+                  id="sleep-end-local"
+                  type="datetime-local"
+                  required
+                  value={sleepEndLocal}
+                  onChange={(e) => onSleepEndLocalChange(e.target.value)}
+                  className={`mt-1 ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+            )}
           </div>
+
+          {sleepMode === "now" && isEditing && (
+            <p className="rounded-xl bg-[#EDE9FE] px-3 py-1.5 text-xs font-semibold text-[#5B21B6]">
+              Este sono permanecerá em andamento (sem horário de término) até ser
+              encerrado.
+            </p>
+          )}
 
           {manualDurationPreview && (
             <p
@@ -528,7 +541,7 @@ export function SleepFormSection({
         />
       </div>
 
-      {todaySleepEvents.length > 0 && (
+      {!isEditing && todaySleepEvents.length > 0 && (
         <TodaySleepHistory
           todaySleepEvents={todaySleepEvents}
           timeZone={timeZone}

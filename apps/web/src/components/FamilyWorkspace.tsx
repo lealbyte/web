@@ -22,7 +22,7 @@ import {
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   FAMILY_ROLE_LABELS_PT_BR,
@@ -180,9 +180,16 @@ export function FamilyWorkspace({
     profile.preferred_timezone ??
     DEFAULT_FAMILY_TIMEZONE;
 
+  const [eventsVersion, setEventsVersion] = useState(0);
+  const bumpEventsVersion = useCallback(
+    () => setEventsVersion((v) => v + 1),
+    [],
+  );
+
   const realtimeStatus = useFamilyRealtime(
     activeMembership?.family.id ?? null,
     userId,
+    bumpEventsVersion,
   );
 
   const unreadNotificationsCount = notifications.filter(
@@ -306,6 +313,9 @@ export function FamilyWorkspace({
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
   const [quickSheetCategory, setQuickSheetCategory] =
     useState<EventType | null>(null);
+  const [editingEvent, setEditingEvent] = useState<TimelineEventRecord | null>(
+    null,
+  );
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -710,7 +720,7 @@ export function FamilyWorkspace({
   );
 
   const hideBottomNav = Boolean(
-    registerModalOpen || quickSheetCategory || notificationsOpen,
+    registerModalOpen || quickSheetCategory || editingEvent || notificationsOpen,
   );
 
   return (
@@ -798,7 +808,15 @@ export function FamilyWorkspace({
               setDiaryInitialView("timeline");
               setActiveNav("timeline");
             }}
-            onOpenQuickSheet={(cat) => setQuickSheetCategory(cat)}
+            onOpenQuickSheet={(cat) => {
+              setEditingEvent(null);
+              setQuickSheetCategory(cat);
+            }}
+            onEditEvent={(ev) => {
+              setQuickSheetCategory(null);
+              setEditingEvent(ev);
+            }}
+            onEventMutated={bumpEventsVersion}
             onFeedback={handleFeedback}
           />
         ) : (
@@ -1060,10 +1078,18 @@ export function FamilyWorkspace({
             babyName={selectedBaby.nickname || selectedBaby.name}
             timeZone={displayTimezone}
             members={members}
+            userId={userId}
+            isAdmin={isAdmin}
+            permissions={activeMembership.permissions}
+            eventsVersion={eventsVersion}
             initialEvents={timelineEvents}
             canRegisterEvents={canRegisterEvents}
             onSelectBaby={handleBabySwitch}
             onOpenRegister={() => setRegisterModalOpen(true)}
+            onEditEvent={(ev) => {
+              setQuickSheetCategory(null);
+              setEditingEvent(ev);
+            }}
           />
         ) : (
           <EmptyState
@@ -2137,21 +2163,30 @@ export function FamilyWorkspace({
           }
           onSelect={(cat) => {
             setRegisterModalOpen(false);
+            setEditingEvent(null);
             setQuickSheetCategory(cat);
           }}
           onClose={() => setRegisterModalOpen(false)}
         />
       )}
 
-      {quickSheetCategory && activeMembership && selectedBaby && (
+      {(quickSheetCategory || editingEvent) && activeMembership && selectedBaby && (
         <QuickEventSheet
+          key={
+            editingEvent
+              ? `edit-${editingEvent.id}-${editingEvent.updated_at ?? ""}`
+              : `create-${quickSheetCategory}`
+          }
           familyId={activeMembership.family.id}
           baby={selectedBaby}
           userId={userId}
           canUploadPhotos={
             isAdmin || activeMembership.permissions.canUploadPhotos
           }
-          category={quickSheetCategory}
+          isAdmin={isAdmin}
+          category={editingEvent?.event_type ?? quickSheetCategory!}
+          permittedCategories={permittedCategories}
+          editingEvent={editingEvent}
           timeZone={displayTimezone}
           activeSleep={activeSleep}
           todaySleepEvents={[
@@ -2161,7 +2196,11 @@ export function FamilyWorkspace({
               : []),
             ...reportTodayEvents.filter((ev) => ev.event_type === "sleep"),
           ]}
-          onClose={() => setQuickSheetCategory(null)}
+          onClose={() => {
+            setQuickSheetCategory(null);
+            setEditingEvent(null);
+          }}
+          onSaved={bumpEventsVersion}
           onFeedback={handleFeedback}
         />
       )}

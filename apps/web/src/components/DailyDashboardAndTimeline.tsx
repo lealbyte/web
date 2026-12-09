@@ -38,6 +38,7 @@ import {
 } from "@babycare/types";
 import {
   aggregateFeedingByUnit,
+  canUserEditEvent,
   formatBabyAgePtBr,
   formatDateTimeBR,
   formatDurationPtBr,
@@ -77,6 +78,8 @@ interface DailyDashboardAndTimelineProps {
   onSelectBaby: (babyId: string) => void;
   onOpenTimeline: () => void;
   onOpenQuickSheet: (category: EventType) => void;
+  onEditEvent: (event: TimelineEventRecord) => void;
+  onEventMutated?: () => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
@@ -225,6 +228,8 @@ export function DailyDashboardAndTimeline({
   onSelectBaby,
   onOpenTimeline,
   onOpenQuickSheet,
+  onEditEvent,
+  onEventMutated,
   onFeedback,
 }: DailyDashboardAndTimelineProps) {
   const router = useRouter();
@@ -237,9 +242,7 @@ export function DailyDashboardAndTimeline({
   const [filterCategory, setFilterCategory] = useState<
     EventType | "all" | "photos"
   >("all");
-  const [detailEvent, setDetailEvent] = useState<TimelineEventRecord | null>(
-    null,
-  );
+  const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const [wakingUp, setWakingUp] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -253,6 +256,10 @@ export function DailyDashboardAndTimeline({
     string | null
   >(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+
+  const detailEvent = detailEventId
+    ? (events.find((e) => e.id === detailEventId) ?? null)
+    : null;
 
   const [nowMs, setNowMs] = useState<number | null>(null);
 
@@ -359,6 +366,7 @@ export function DailyDashboardAndTimeline({
         return;
       }
       onFeedback("success", `Sono de ${selectedBaby.name} encerrado!`);
+      onEventMutated?.();
       router.refresh();
     } catch {
       onFeedback("error", "Erro inesperado ao encerrar o sono.");
@@ -383,6 +391,7 @@ export function DailyDashboardAndTimeline({
         "success",
         "Registro removido da linha do tempo (histórico preservado em auditoria).",
       );
+      onEventMutated?.();
       router.refresh();
     } catch {
       onFeedback("error", "Erro inesperado ao excluir o registro.");
@@ -408,6 +417,7 @@ export function DailyDashboardAndTimeline({
         "success",
         "Foto removida do diário (auditoria preservada conforme LGPD).",
       );
+      onEventMutated?.();
       router.refresh();
     } catch {
       onFeedback("error", "Erro inesperado ao excluir a foto.");
@@ -449,10 +459,22 @@ export function DailyDashboardAndTimeline({
           const authorDisplay = ev.author_relationship
             ? `${ev.author_relationship} (${ev.author_name})`
             : ev.author_name;
-          const canDelete =
-            isAdmin ||
-            permissions.canEditAnyEvent ||
-            (ev.created_by === userId && permissions.canEditOwnEvents);
+          const editedDisplay =
+            ev.updated_by && ev.editor_name
+              ? ev.editor_relationship
+                ? `${ev.editor_relationship} (${ev.editor_name})`
+                : ev.editor_name
+              : null;
+          const editedAtLabel =
+            editedDisplay && ev.updated_at
+              ? formatDateTimeBR(ev.updated_at, timeZone)
+              : null;
+          const canEditOrDelete = canUserEditEvent({
+            isAdmin,
+            userId,
+            permissions,
+            event: ev,
+          });
 
           return (
             <EventTimelineItem
@@ -465,11 +487,15 @@ export function DailyDashboardAndTimeline({
               timeLabel={formatTimeBR(ev.occurred_at, timeZone)}
               authorDisplay={authorDisplay}
               savedAtLabel={formatDateTimeBR(ev.created_at, timeZone)}
+              editedDisplay={editedDisplay}
+              editedAtLabel={editedAtLabel}
               photos={ev.photos}
-              canDelete={canDelete}
+              canEdit={canEditOrDelete}
+              canDelete={canEditOrDelete}
               isConfirmingDelete={confirmDeleteId === ev.id}
               isDeleting={deletingId === ev.id}
-              onOpenDetail={() => setDetailEvent(ev)}
+              onOpenDetail={() => setDetailEventId(ev.id)}
+              onEdit={() => onEditEvent(ev)}
               onToggleConfirmDelete={() =>
                 setConfirmDeleteId(confirmDeleteId === ev.id ? null : ev.id)
               }
@@ -992,14 +1018,25 @@ export function DailyDashboardAndTimeline({
           babyName={selectedBaby.nickname || selectedBaby.name}
           timeZone={timeZone}
           isAdmin={isAdmin}
-          canDelete={
-            isAdmin ||
-            permissions.canEditAnyEvent ||
-            (detailEvent.created_by === userId && permissions.canEditOwnEvents)
-          }
+          canEdit={canUserEditEvent({
+            isAdmin,
+            userId,
+            permissions,
+            event: detailEvent,
+          })}
+          canDelete={canUserEditEvent({
+            isAdmin,
+            userId,
+            permissions,
+            event: detailEvent,
+          })}
           isDeleting={deletingId === detailEvent.id}
           auditLogs={auditLogs}
-          onClose={() => setDetailEvent(null)}
+          onClose={() => setDetailEventId(null)}
+          onEdit={(ev) => {
+            setDetailEventId(null);
+            onEditEvent(ev);
+          }}
           onConfirmDelete={handleConfirmDelete}
           onOpenPhoto={(photo) => {
             const { title } = describeEvent(detailEvent, timeZone);

@@ -3,7 +3,9 @@
 import {
   Calendar,
   Clock,
+  History,
   Info,
+  Pencil,
   ShieldCheck,
   Trash2,
   User,
@@ -28,6 +30,7 @@ import {
 import {
   formatDateTimeBR,
   formatDurationPtBr,
+  formatRevisionFieldDiffs,
   formatTimeBR,
 } from "@babycare/domain";
 import { CATEGORY_TOKENS } from "@/design-system/tokens";
@@ -45,10 +48,12 @@ interface EventDetailModalProps {
   babyName: string;
   timeZone: string;
   isAdmin: boolean;
+  canEdit?: boolean;
   canDelete: boolean;
   isDeleting: boolean;
   auditLogs: AuditLogRecord[];
   onClose: () => void;
+  onEdit?: (event: TimelineEventRecord) => void;
   onConfirmDelete: (eventId: string) => Promise<void>;
   onOpenPhoto: (photo: EventPhotoView) => void;
 }
@@ -234,10 +239,12 @@ export function EventDetailModal({
   babyName,
   timeZone,
   isAdmin,
+  canEdit = false,
   canDelete,
   isDeleting,
   auditLogs,
   onClose,
+  onEdit,
   onConfirmDelete,
   onOpenPhoto,
 }: EventDetailModalProps) {
@@ -248,6 +255,13 @@ export function EventDetailModal({
   const authorDisplay = event.author_relationship
     ? `${event.author_relationship} (${event.author_name})`
     : event.author_name;
+  const editorDisplay =
+    event.updated_by && event.editor_name
+      ? event.editor_relationship
+        ? `${event.editor_relationship} (${event.editor_name})`
+        : event.editor_name
+      : null;
+  const eventRevisions = event.revisions ?? [];
   const eventAuditHistory = auditLogs.filter(
     (log) => log.entity_id === event.id,
   );
@@ -419,7 +433,96 @@ export function EventDetailModal({
               {formatDateTimeBR(event.created_at, timeZone)}
             </strong>
           </div>
+          {editorDisplay && event.updated_at && (
+            <>
+              <div className="flex items-center justify-between gap-2 border-t border-[#EDE9FE] pt-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#6D28D9]">
+                  <Pencil
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-[#7C3AED]"
+                  />
+                  <span>Editado por</span>
+                </span>
+                <strong className="font-extrabold text-[#6D28D9]">
+                  {editorDisplay}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#64748B]">
+                  <History
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-[#7C3AED]"
+                  />
+                  <span>Última alteração</span>
+                </span>
+                <strong className="font-bold text-[#172554] tabular-nums">
+                  {formatDateTimeBR(event.updated_at, timeZone)}
+                </strong>
+              </div>
+            </>
+          )}
         </div>
+
+        {/* Histórico completo de revisões (antes → depois) */}
+        {eventRevisions.length > 0 && (
+          <div className="mt-4 rounded-[20px] border border-[#DDD6FE] bg-[#FAF8FF]/60 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#172554]">
+              <History
+                aria-hidden="true"
+                className="h-4 w-4 text-[#7C3AED]"
+              />
+              <span>
+                Histórico de alterações ({eventRevisions.length})
+              </span>
+            </div>
+            <ul className="mt-2.5 space-y-2">
+              {eventRevisions.map((rev) => {
+                const diffs = formatRevisionFieldDiffs(rev, timeZone);
+                const revEditor = rev.editor_relationship
+                  ? `${rev.editor_relationship} (${rev.editor_name || "Responsável"})`
+                  : rev.editor_name || "Responsável";
+                return (
+                  <li
+                    key={rev.id}
+                    className="rounded-xl border border-[#E2E8F0] bg-white p-3 text-[11px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-extrabold text-[#6D28D9]">
+                        Revisão #{rev.revision_number} · {revEditor}
+                      </span>
+                      <span className="font-medium text-[#64748B] tabular-nums">
+                        {formatDateTimeBR(rev.edited_at, timeZone)}
+                      </span>
+                    </div>
+                    {diffs.length > 0 && (
+                      <ul className="mt-2 space-y-1 border-t border-[#F1F5F9] pt-2">
+                        {diffs.map((diff) => (
+                          <li
+                            key={diff.fieldKey}
+                            className="flex flex-wrap items-baseline gap-1 text-[11px] leading-snug"
+                          >
+                            <span className="font-bold text-[#172554]">
+                              {diff.label}:
+                            </span>
+                            <span className="text-[#64748B] line-through">
+                              {diff.beforeLabel}
+                            </span>
+                            <span aria-hidden="true" className="text-[#7C3AED]">
+                              →
+                            </span>
+                            <span className="font-bold text-[#059669]">
+                              {diff.afterLabel}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
         {/* Histórico de auditoria (exclusivo para administradores) */}
         {isAdmin && (
@@ -503,13 +606,25 @@ export function EventDetailModal({
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-10 cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#6D28D9]"
-          >
-            Fechar
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit && onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(event)}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#C4B5FD] bg-[#FAF8FF] px-3.5 py-2 text-xs font-extrabold text-[#6D28D9] transition hover:bg-[#F3EEFF]"
+              >
+                <Pencil aria-hidden="true" className="h-4 w-4" />
+                <span>Editar registro</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-10 cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#6D28D9]"
+            >
+              Fechar
+            </button>
+          </div>
         </div>
       </div>
     </div>

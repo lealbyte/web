@@ -20,12 +20,14 @@ import type {
   BabyRecord,
   EventType,
   FamilyMemberRecord,
+  FamilyPermissions,
   TimelineEventRecord,
 } from "@babycare/types";
 import {
   REPORT_CATEGORY_LABELS_PT_BR,
   buildPeriodComparison,
   buildReportAnalytics,
+  canUserEditEvent,
   createAllCategoriesSelection,
   formatDurationPtBr,
   formatIsoDateBR,
@@ -62,10 +64,15 @@ interface ReportsSectionProps {
   babyName: string;
   timeZone: string;
   members: FamilyMemberRecord[];
+  userId?: string;
+  isAdmin?: boolean;
+  permissions?: FamilyPermissions;
+  eventsVersion?: number;
   initialEvents?: TimelineEventRecord[];
   canRegisterEvents: boolean;
   onSelectBaby: (babyId: string) => void;
   onOpenRegister: () => void;
+  onEditEvent?: (event: TimelineEventRecord) => void;
 }
 
 type ReportViewTab =
@@ -100,7 +107,7 @@ function slugify(raw: string): string {
  * Módulo de Relatórios Evoluído — BabyCare Colorido Premium (Fases 2, 3, 4 e 5).
  * Filtros globais sincronizados, multisseleção das 7 macrocategorias, gráficos responsivos
  * com eixo Y/unidade/legenda/tooltip, médias diárias, análises específicas, comparativo,
- * histórico clicável e exportação local CSV/PDF (LGPD).
+ * histórico clicável com edição direta e exportação local CSV/PDF (LGPD).
  */
 export function ReportsSection({
   familyId,
@@ -110,9 +117,14 @@ export function ReportsSection({
   babyName,
   timeZone,
   members,
+  userId = "",
+  isAdmin = false,
+  permissions,
+  eventsVersion = 0,
   canRegisterEvents,
   onSelectBaby,
   onOpenRegister,
+  onEditEvent,
 }: ReportsSectionProps) {
   const defaultRange = useMemo(
     () => resolveReportDatePreset("last_7_days", timeZone),
@@ -168,6 +180,7 @@ export function ReportsSection({
     timeZone,
     validRange: validation.valid,
     memberRelationships,
+    refreshSignal: eventsVersion,
   });
 
   const effectiveCategories = useMemo(
@@ -903,6 +916,18 @@ export function ReportsSection({
               timeZone={timeZone}
               drillDown={drillDown}
               onClearDrillDown={() => setDrillDown(null)}
+              canEditEvent={
+                permissions
+                  ? (ev) =>
+                      canUserEditEvent({
+                        isAdmin,
+                        userId,
+                        permissions,
+                        event: ev,
+                      })
+                  : undefined
+              }
+              onEditEvent={onEditEvent}
             />
           )}
         </div>

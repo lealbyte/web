@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Trash2 } from "lucide-react";
 import type { EventPhotoView, EventType } from "@babycare/types";
 import { CATEGORY_TOKENS } from "@/design-system/tokens";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -14,11 +14,15 @@ interface EventTimelineItemProps {
   timeLabel: string;
   authorDisplay: string;
   savedAtLabel: string;
+  editedDisplay?: string | null;
+  editedAtLabel?: string | null;
   photos?: EventPhotoView[];
+  canEdit?: boolean;
   canDelete?: boolean;
   isConfirmingDelete?: boolean;
   isDeleting?: boolean;
   onOpenDetail?: () => void;
+  onEdit?: () => void;
   onToggleConfirmDelete?: () => void;
   onConfirmDelete?: () => void;
   onOpenPhoto?: (photo: EventPhotoView) => void;
@@ -27,7 +31,7 @@ interface EventTimelineItemProps {
 /**
  * Item cronológico da linha do tempo (Colorido Premium).
  * Thumbnails privadas em proporção 4:3, ícone Lucide + cor semântica,
- * horário tabular 24h, acesso ao detalhe completo e autoria sempre visível.
+ * horário tabular 24h, acesso ao detalhe completo, autoria original e indicação de edição.
  */
 export function EventTimelineItem({
   eventType,
@@ -37,11 +41,15 @@ export function EventTimelineItem({
   timeLabel,
   authorDisplay,
   savedAtLabel,
+  editedDisplay = null,
+  editedAtLabel = null,
   photos = [],
+  canEdit = false,
   canDelete = false,
   isConfirmingDelete = false,
   isDeleting = false,
   onOpenDetail,
+  onEdit,
   onToggleConfirmDelete,
   onConfirmDelete,
   onOpenPhoto,
@@ -122,6 +130,12 @@ export function EventTimelineItem({
               Por <strong className="text-[#172554]">{authorDisplay}</strong> ·{" "}
               <span className="tabular-nums">salvo em {savedAtLabel}</span>
             </p>
+            {editedDisplay && editedAtLabel && (
+              <p className="mt-0.5 text-[11px] text-[#6D28D9]">
+                Editado por <strong>{editedDisplay}</strong> ·{" "}
+                <span className="tabular-nums">{editedAtLabel}</span>
+              </p>
+            )}
           </div>
         </div>
 
@@ -130,7 +144,7 @@ export function EventTimelineItem({
         </span>
       </div>
 
-      {(onOpenDetail || (canDelete && onToggleConfirmDelete)) && (
+      {(onOpenDetail || (canEdit && onEdit) || (canDelete && onToggleConfirmDelete)) && (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-[#F1F5F9] pt-2.5">
           {onOpenDetail && (
             <button
@@ -141,6 +155,17 @@ export function EventTimelineItem({
             >
               <span>Detalhes</span>
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {canEdit && onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={`Editar registro ${title}`}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-xl border border-[#C4B5FD] bg-white px-3 py-1 text-xs font-bold text-[#6D28D9] transition hover:bg-[#FAF8FF]"
+            >
+              <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Editar</span>
             </button>
           )}
           {canDelete && onToggleConfirmDelete && (

@@ -12,6 +12,7 @@ import {
   type DiaperDetailView,
   type DoctorRecord,
   type EventPhotoView,
+  type EventRevisionRecord,
   type EventType,
   type FamilyInvitationRecord,
   type FamilyMemberRecord,
@@ -221,15 +222,21 @@ export default async function AppPage({ searchParams }: AppPageProps) {
     selectedBabyId = matchedBaby?.id ?? null;
 
     const relationshipByUserId = new Map<string, string | null>();
+    const memberNameByUserId = new Map<string, string>();
     members = (famMembersRes.data ?? []).map((row) => {
       const prof = firstOrNull(row.profile);
       const role = row.role as FamilyRole;
       const rel = (row.relationship_label as string | null) ?? null;
-      relationshipByUserId.set(row.user_id as string, rel);
+      const uid = row.user_id as string;
+      const fullName = String(prof?.full_name ?? "");
+      relationshipByUserId.set(uid, rel);
+      if (fullName) {
+        memberNameByUserId.set(uid, fullName);
+      }
       return {
         id: row.id as string,
         family_id: row.family_id as string,
-        user_id: row.user_id as string,
+        user_id: uid,
         role,
         relationship_label: rel,
         status: row.status as FamilyMemberRecord["status"],
@@ -240,9 +247,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         },
         joined_at: row.joined_at as string,
         revoked_at: (row.revoked_at as string | null) ?? null,
-        profile: prof
-          ? { id: prof.id as string, full_name: String(prof.full_name ?? "") }
-          : undefined,
+        profile: prof ? { id: prof.id as string, full_name: fullName } : undefined,
       };
     });
 
@@ -256,6 +261,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
     if (selectedBabyId) {
       const [
         eventsRes,
+        revisionsRes,
         apptsRes,
         vaccinesRes,
         vaccineAttachmentsRes,
@@ -265,13 +271,22 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_events")
           .select(
-            "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood), photos:event_photos(id, event_id, storage_path, mime_type, size_bytes, uploaded_by, created_at, deleted_at)",
+            "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, updated_at, created_by, updated_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), editor:profiles!baby_events_updated_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood), photos:event_photos(id, event_id, storage_path, mime_type, size_bytes, uploaded_by, created_at, deleted_at)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
           .eq("status", "active")
           .order("occurred_at", { ascending: false })
           .limit(400),
+        supabase
+          .from("baby_event_revisions")
+          .select(
+            "id, event_id, family_id, baby_id, revision_number, edited_by, edited_at, changed_fields, before_snapshot, after_snapshot, editor:profiles!baby_event_revisions_edited_by_fkey(id, full_name)",
+          )
+          .eq("family_id", famId)
+          .eq("baby_id", selectedBabyId)
+          .order("revision_number", { ascending: false })
+          .limit(500),
         supabase
           .from("baby_appointments")
           .select(
@@ -323,9 +338,44 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           .limit(100),
       ]);
 
+      const revisionsByEventId = new Map<string, EventRevisionRecord[]>();
+      for (const revRow of revisionsRes.data ?? []) {
+        const revEditor = firstOrNull(revRow.editor);
+        const editedBy = revRow.edited_by as string;
+        const rev: EventRevisionRecord = {
+          id: revRow.id as string,
+          event_id: revRow.event_id as string,
+          family_id: revRow.family_id as string,
+          baby_id: revRow.baby_id as string,
+          revision_number: Number(revRow.revision_number),
+          edited_by: editedBy,
+          editor_name: String(
+            revEditor?.full_name ||
+              memberNameByUserId.get(editedBy) ||
+              "Responsável",
+          ),
+          editor_relationship: relationshipByUserId.get(editedBy) ?? null,
+          edited_at: revRow.edited_at as string,
+          changed_fields: Array.isArray(revRow.changed_fields)
+            ? (revRow.changed_fields as string[])
+            : [],
+          before_snapshot:
+            (revRow.before_snapshot as Record<string, unknown> | null) ?? {},
+          after_snapshot:
+            (revRow.after_snapshot as Record<string, unknown> | null) ?? {},
+        };
+        const arr = revisionsByEventId.get(rev.event_id);
+        if (arr) {
+          arr.push(rev);
+        } else {
+          revisionsByEventId.set(rev.event_id, [rev]);
+        }
+      }
+
       const eventRows = eventsRes.data;
       timelineEvents = (eventRows ?? []).map((row) => {
         const author = firstOrNull(row.author);
+        const editor = firstOrNull(row.editor);
         const sleep = firstOrNull(row.sleep) as SleepDetailView | null;
         const feeding = firstOrNull(row.feeding) as FeedingDetailView | null;
         const diaper = firstOrNull(row.diaper) as DiaperDetailView | null;
@@ -352,19 +402,33 @@ export default async function AppPage({ searchParams }: AppPageProps) {
             };
           });
 
+        const eventId = row.id as string;
         const createdBy = row.created_by as string;
+        const updatedBy = (row.updated_by as string | null) ?? null;
 
         return {
-          id: row.id as string,
+          id: eventId,
           family_id: row.family_id as string,
           baby_id: row.baby_id as string,
           event_type: row.event_type as EventType,
           occurred_at: row.occurred_at as string,
           ended_at: (sleep?.ended_at ?? row.ended_at ?? null) as string | null,
           created_at: row.created_at as string,
+          updated_at: row.updated_at as string,
           created_by: createdBy,
+          updated_by: updatedBy,
           author_name: String(author?.full_name || "Responsável"),
           author_relationship: relationshipByUserId.get(createdBy) ?? null,
+          editor_name: updatedBy
+            ? String(
+                editor?.full_name ||
+                  memberNameByUserId.get(updatedBy) ||
+                  "Responsável",
+              )
+            : null,
+          editor_relationship: updatedBy
+            ? (relationshipByUserId.get(updatedBy) ?? null)
+            : null,
           subtype: (row.subtype as string | null) ?? null,
           notes: (row.notes as string | null) ?? null,
           sleep,
@@ -373,6 +437,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           medication,
           health,
           photos: activePhotos,
+          revisions: revisionsByEventId.get(eventId) ?? [],
         };
       });
 

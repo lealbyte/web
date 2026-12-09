@@ -27,6 +27,7 @@ interface UseReportEventsParams {
   timeZone: string;
   validRange: boolean;
   memberRelationships: ReadonlyMap<string, string | null>;
+  refreshSignal?: number;
 }
 
 interface UseReportEventsResult {
@@ -65,6 +66,7 @@ export function useReportEvents({
   timeZone,
   validRange,
   memberRelationships,
+  refreshSignal = 0,
 }: UseReportEventsParams): UseReportEventsResult {
   const [events, setEvents] = useState<TimelineEventRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -118,7 +120,7 @@ export function useReportEvents({
           const { data, error: queryError } = await supabase
             .from("baby_events")
             .select(
-              "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, created_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood)",
+              "id, family_id, baby_id, event_type, occurred_at, ended_at, created_at, updated_at, created_by, updated_by, subtype, notes, author:profiles!baby_events_created_by_fkey(id, full_name), editor:profiles!baby_events_updated_by_fkey(id, full_name), sleep:sleep_sessions(started_at, ended_at, sleep_type, location, duration_seconds), feeding:feeding_details(feeding_type, amount, unit, breast_side, left_duration_sec, right_duration_sec, acceptance, food_description), diaper:diaper_details(diaper_kind, consistency, color, rash_observed), medication:medication_details(medication_name, dose_value, dose_unit, scheduled_at, administered_at, guidance_note), health:health_note_details(temperature_celsius, symptoms, mood)",
             )
             .eq("family_id", familyId)
             .eq("baby_id", babyId)
@@ -139,6 +141,7 @@ export function useReportEvents({
           const rows = data ?? [];
           for (const row of rows) {
             const author = firstOrNull(row.author);
+            const editor = firstOrNull(row.editor);
             const rawSleep = firstOrNull(row.sleep) as SleepDetailView | null;
             const rawFeeding = firstOrNull(
               row.feeding,
@@ -192,6 +195,7 @@ export function useReportEvents({
               : null;
 
             const createdBy = row.created_by as string;
+            const updatedBy = (row.updated_by as string | null) ?? null;
             accumulated.push({
               id: row.id as string,
               family_id: row.family_id as string,
@@ -202,9 +206,17 @@ export function useReportEvents({
                 | string
                 | null,
               created_at: row.created_at as string,
+              updated_at: (row.updated_at as string | undefined) ?? undefined,
               created_by: createdBy,
+              updated_by: updatedBy,
               author_name: String(author?.full_name || "Responsável"),
               author_relationship: memberRelationships.get(createdBy) ?? null,
+              editor_name: updatedBy
+                ? String(editor?.full_name || "Responsável")
+                : null,
+              editor_relationship: updatedBy
+                ? (memberRelationships.get(updatedBy) ?? null)
+                : null,
               subtype: (row.subtype as string | null) ?? null,
               notes: (row.notes as string | null) ?? null,
               sleep,
@@ -257,6 +269,7 @@ export function useReportEvents({
     validRange,
     memberRelationships,
     reloadNonce,
+    refreshSignal,
   ]);
 
   return { events, loading, error, truncated, refetch };
