@@ -15,6 +15,7 @@ import {
   Lock,
   MapPin,
   Paperclip,
+  Pencil,
   Plus,
   Printer,
   ShieldCheck,
@@ -383,6 +384,12 @@ export function VaccineDigitalCard({
                 · Registrado por {rec.author_name} em{" "}
                 {formatDateTimeBR(rec.created_at, timeZone)}
               </span>
+              {rec.updated_by && rec.editor_name && (
+                <span className="font-semibold text-[#6D28D9] tabular-nums">
+                  · Editado por {rec.editor_name} em{" "}
+                  {formatDateTimeBR(rec.updated_at, timeZone)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -407,6 +414,16 @@ export function VaccineDigitalCard({
                   <span>Anexar comprovante</span>
                 </button>
               )
+            )}
+            {editable && (
+              <button
+                type="button"
+                onClick={() => onEditRecord(rec)}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-2.5 text-xs font-bold text-[#475569] transition hover:border-[#A78BFA] hover:text-[#172554]"
+              >
+                <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Editar</span>
+              </button>
             )}
           </div>
         </div>

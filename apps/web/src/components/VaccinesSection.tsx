@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   VACCINE_LOCATION_TYPE_LABELS_PT_BR,
   VACCINE_RECORD_ORIGIN_LABELS_PT_BR,
@@ -37,6 +37,7 @@ import {
   VACCINE_SCHEDULE_METADATA,
   evaluateBabyVaccinationSchedule,
   formatBabyAgePtBr,
+  formatDateTimeBR,
   formatIsoDateBR,
   type EvaluatedVaccineSlot,
 } from "@babycare/domain";
@@ -116,6 +117,7 @@ export function VaccinesSection({
   onFeedback,
 }: VaccinesSectionProps) {
   const router = useRouter();
+  const formWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const [activeSchedule, setActiveSchedule] = useState<VaccineScheduleSource>(
     preferredVaccineSchedule,
@@ -129,6 +131,17 @@ export function VaccinesSection({
   useEffect(() => {
     setActiveView(initialView);
   }, [initialView]);
+
+  useEffect(() => {
+    if (formState.open) {
+      requestAnimationFrame(() => {
+        formWrapperRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
+      });
+    }
+  }, [formState.open, formState]);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -192,7 +205,7 @@ export function VaccinesSection({
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase
         .from("baby_vaccines")
-        .update({ deleted_at: new Date().toISOString() })
+        .update({ deleted_at: new Date().toISOString(), updated_by: userId })
         .eq("id", item.id)
         .eq("family_id", familyId);
 
@@ -680,29 +693,44 @@ export function VaccinesSection({
       )}
 
       {/* Formulário guiado de aplicação (nova, pré-preenchida, histórica ou edição) */}
-      {formState.open && canCreate && (
-        <VaccineRecordForm
-          familyId={familyId}
-          babyId={babyId}
-          babyName={babyName}
-          babyBirthDate={babyBirthDate}
-          userId={userId}
-          timeZone={timeZone}
-          activeSchedule={activeSchedule}
-          canUploadPhotos={canUploadPhotos}
-          doctors={doctors}
-          existingVaccines={vaccines}
-          prefillSlot={formState.prefillSlot}
-          editingVaccine={formState.editingVaccine}
-          historicalMode={formState.historicalMode}
-          onClose={() => setFormState({ open: false })}
-          onSaved={() => {
-            setFormState({ open: false });
-            router.refresh();
-          }}
-          onFeedback={onFeedback}
-        />
-      )}
+      {formState.open &&
+        (formState.editingVaccine
+          ? canModify(formState.editingVaccine)
+          : canCreate) && (
+          <div ref={formWrapperRef}>
+            <VaccineRecordForm
+              key={
+                formState.editingVaccine
+                  ? `edit-${formState.editingVaccine.id}-${formState.editingVaccine.updated_at}`
+                  : formState.prefillSlot
+                    ? `slot-${formState.prefillSlot.rule.id}`
+                    : formState.historicalMode
+                      ? "historical"
+                      : "new"
+              }
+              familyId={familyId}
+              babyId={babyId}
+              babyName={babyName}
+              babyBirthDate={babyBirthDate}
+              userId={userId}
+              timeZone={timeZone}
+              activeSchedule={activeSchedule}
+              canUploadPhotos={canUploadPhotos}
+              doctors={doctors}
+              existingVaccines={vaccines}
+              prefillSlot={formState.prefillSlot}
+              editingVaccine={formState.editingVaccine}
+              historicalMode={formState.historicalMode}
+              onClose={() => setFormState({ open: false })}
+              onSaved={() => {
+                setFormState({ open: false });
+                router.refresh();
+              }}
+              onReloaded={() => router.refresh()}
+              onFeedback={onFeedback}
+            />
+          </div>
+        )}
 
       {/* Visão 1: Calendário automático por faixa etária */}
       {activeView === "calendar" && (
@@ -910,6 +938,12 @@ export function VaccinesSection({
 
                         <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#64748B]">
                           <span>Registrado por {item.author_name}</span>
+                          {item.updated_by && item.editor_name && (
+                            <span className="font-semibold text-[#6D28D9]">
+                              · Editado por {item.editor_name} (
+                              {formatDateTimeBR(item.updated_at, timeZone)})
+                            </span>
+                          )}
                           {item.record_origin && (
                             <span>
                               ·{" "}

@@ -28,6 +28,7 @@ import {
   updateNotificationPreferencesSchema,
   updateSimpleEventSchema,
   updateSleepSchema,
+  updateVaccineSchema,
   vaccinationReminderPreferencesSchema,
 } from "./index";
 
@@ -665,6 +666,45 @@ describe("@babycare/validation", () => {
         weightKg: null,
         heightCm: null,
         headCircumferenceCm: null,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateVaccineSchema.safeParse({
+        id: eventId,
+        expectedUpdatedAt,
+        vaccineCode: "bcg",
+        vaccineName: "BCG (Bacilo de Calmette e Guérin)",
+        administeredOn: "2026-12-08",
+        administeredTime: "10:15",
+        doseCode: "unique",
+        doseLabel: "Dose única",
+        scheduleSource: "pni",
+        scheduleVersion: "PNI 2026",
+        manufacturer: "FAP / Butantan",
+        locationType: "ubs",
+        clinicOrLocation: "UBS Vila Mariana",
+        lotNumber: "LOT123",
+        notes: "Sem reações",
+      }).success,
+    ).toBe(true);
+
+    // Sem expectedUpdatedAt ou com data inválida deve falhar na edição de vacina
+    expect(
+      updateVaccineSchema.safeParse({
+        id: eventId,
+        expectedUpdatedAt: "",
+        vaccineName: "BCG",
+        administeredOn: "2026-12-08",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateVaccineSchema.safeParse({
+        id: eventId,
+        expectedUpdatedAt,
+        vaccineName: "BCG",
+        administeredOn: "08/12/2026",
       }).success,
     ).toBe(false);
   });

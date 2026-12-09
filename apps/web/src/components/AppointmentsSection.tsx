@@ -6,13 +6,14 @@ import {
   Clock,
   Info,
   MapPin,
+  Pencil,
   Plus,
   Stethoscope,
   Trash2,
   XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   APPOINTMENT_STATUS_LABELS_PT_BR,
   BRAZILIAN_UFS,
@@ -21,14 +22,23 @@ import {
   type BrazilianUf,
   type DoctorRecord,
 } from "@babycare/types";
-import { createAppointmentSchema, doctorSchema } from "@babycare/validation";
+import {
+  createAppointmentSchema,
+  doctorSchema,
+  updateAppointmentSchema,
+} from "@babycare/validation";
 import {
   formatDateTimeBR,
   formatTimeBR,
   getLocalDateKey,
   localDateTimeToUtcIso,
 } from "@babycare/domain";
-import { EmptyState, FORM_INPUT_CLASS } from "@/components/ui";
+import {
+  ConcurrentEditBanner,
+  EmptyState,
+  FORM_INPUT_CLASS,
+  UnsavedChangesBanner,
+} from "@/components/ui";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { translateAuthError } from "@/lib/supabase/errors";
 
@@ -55,8 +65,8 @@ function getDefaultFutureLocalDateTime(timeZone: string): string {
 
 /**
  * Tela 20 — Agenda / Consultas (Colorido Premium).
- * Lista e criação de consultas/compromissos do bebê com vínculo opcional ao cadastro de médicos
- * e cadastro inline de novo médico sem perder os dados já preenchidos.
+ * Lista, criação e edição in-loco de consultas/compromissos do bebê com lock otimista,
+ * vínculo opcional ao cadastro de médicos e cadastro inline sem perder dados preenchidos.
  */
 export function AppointmentsSection({
   familyId,
@@ -74,6 +84,7 @@ export function AppointmentsSection({
   onFeedback,
 }: AppointmentsSectionProps) {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [filter, setFilter] = useState<"upcoming" | "history" | "all">(
     "upcoming",
   );
@@ -88,6 +99,19 @@ export function AppointmentsSection({
     ),
   ];
 
+  const [editingAppointment, setEditingAppointment] =
+    useState<BabyAppointmentRecord | null>(null);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | null>(
+    null,
+  );
+  const [originalScheduledAtIso, setOriginalScheduledAtIso] = useState<
+    string | null
+  >(null);
+  const [initialScheduledLocal, setInitialScheduledLocal] = useState<
+    string | null
+  >(null);
+  const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
+
   const [title, setTitle] = useState("");
   const [scheduledLocal, setScheduledLocal] = useState(() =>
     getDefaultFutureLocalDateTime(timeZone),
@@ -95,11 +119,19 @@ export function AppointmentsSection({
   const [selectedDoctorId, setSelectedDoctorId] = useState("");
   const [location, setLocation] = useState("");
   const [professionalName, setProfessionalName] = useState("");
+  const [status, setStatus] = useState<AppointmentStatus>("scheduled");
   const [reminderEnabled, setReminderEnabled] = useState(false);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<
+    (() => void) | null
+  >(null);
+  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [reloadingLatest, setReloadingLatest] = useState(false);
 
   // Cadastro rápido inline de médico (sem limpar os campos da consulta)
   const [showQuickDoctor, setShowQuickDoctor] = useState(false);
@@ -111,6 +143,33 @@ export function AppointmentsSection({
   const [quickDocPhone, setQuickDocPhone] = useState("");
   const [quickDocEmail, setQuickDocEmail] = useState("");
   const [savingQuickDoctor, setSavingQuickDoctor] = useState(false);
+
+  const isEditing = editingAppointment !== null;
+
+  const doctorSelectOptions: DoctorRecord[] =
+    editingAppointment?.doctor &&
+    !activeDoctors.some((d) => d.id === editingAppointment.doctor?.id)
+      ? [
+          ...activeDoctors,
+          {
+            id: editingAppointment.doctor.id,
+            family_id: familyId,
+            full_name: editingAppointment.doctor.full_name,
+            crm_number: editingAppointment.doctor.crm_number,
+            crm_state: editingAppointment.doctor.crm_state,
+            phone: null,
+            email: null,
+            specialty: editingAppointment.doctor.specialty,
+            clinic_name: editingAppointment.doctor.clinic_name,
+            notes: null,
+            is_active: editingAppointment.doctor.is_active,
+            archived_at: null,
+            created_by: editingAppointment.created_by,
+            created_at: editingAppointment.created_at,
+            updated_at: editingAppointment.updated_at,
+          },
+        ]
+      : activeDoctors;
 
   const visibleAppointments = appointments.filter((item) => {
     if (filter === "upcoming") return item.status === "scheduled";
@@ -126,9 +185,145 @@ export function AppointmentsSection({
     );
   }
 
+  function buildSnapshot(fields: {
+    title: string;
+    scheduledLocal: string;
+    selectedDoctorId: string;
+    location: string;
+    professionalName: string;
+    status: AppointmentStatus;
+    reminderEnabled: boolean;
+    notes: string;
+  }): string {
+    return JSON.stringify(fields);
+  }
+
+  const isDirty = (() => {
+    if (!showForm) return false;
+    if (editingAppointment) {
+      return (
+        buildSnapshot({
+          title,
+          scheduledLocal,
+          selectedDoctorId,
+          location,
+          professionalName,
+          status,
+          reminderEnabled,
+          notes,
+        }) !== initialSnapshot
+      );
+    }
+    return Boolean(
+      title.trim() ||
+        location.trim() ||
+        professionalName.trim() ||
+        notes.trim() ||
+        selectedDoctorId !== "" ||
+        reminderEnabled,
+    );
+  })();
+
+  function resetAndCloseForm() {
+    setEditingAppointment(null);
+    setExpectedUpdatedAt(null);
+    setOriginalScheduledAtIso(null);
+    setInitialScheduledLocal(null);
+    setInitialSnapshot(null);
+    setTitle("");
+    setScheduledLocal(getDefaultFutureLocalDateTime(timeZone));
+    setSelectedDoctorId("");
+    setLocation("");
+    setProfessionalName("");
+    setStatus("scheduled");
+    setReminderEnabled(false);
+    setNotes("");
+    setShowQuickDoctor(false);
+    setConfirmDiscardOpen(false);
+    setPendingDiscardAction(null);
+    setConflictMessage(null);
+    setShowForm(false);
+  }
+
+  function openCreateForm() {
+    setEditingAppointment(null);
+    setExpectedUpdatedAt(null);
+    setOriginalScheduledAtIso(null);
+    setInitialScheduledLocal(null);
+    setInitialSnapshot(null);
+    setTitle("");
+    setScheduledLocal(getDefaultFutureLocalDateTime(timeZone));
+    setSelectedDoctorId("");
+    setLocation("");
+    setProfessionalName("");
+    setStatus("scheduled");
+    setReminderEnabled(false);
+    setNotes("");
+    setShowQuickDoctor(false);
+    setConfirmDiscardOpen(false);
+    setPendingDiscardAction(null);
+    setConflictMessage(null);
+    setShowForm(true);
+  }
+
+  function populateEditForm(item: BabyAppointmentRecord) {
+    const localDt = `${getLocalDateKey(item.scheduled_at, timeZone)}T${formatTimeBR(item.scheduled_at, timeZone)}`;
+    const nextDoctorId = item.doctor_id ?? "";
+    const nextLocation = item.location ?? "";
+    const nextProfessional = item.professional_name ?? "";
+    const nextNotes = item.notes ?? "";
+    const nextReminder = Boolean(item.reminder_enabled);
+
+    setEditingAppointment(item);
+    setExpectedUpdatedAt(item.updated_at);
+    setOriginalScheduledAtIso(item.scheduled_at);
+    setInitialScheduledLocal(localDt);
+    setTitle(item.title);
+    setScheduledLocal(localDt);
+    setSelectedDoctorId(nextDoctorId);
+    setLocation(nextLocation);
+    setProfessionalName(nextProfessional);
+    setStatus(item.status);
+    setReminderEnabled(nextReminder);
+    setNotes(nextNotes);
+    setInitialSnapshot(
+      buildSnapshot({
+        title: item.title,
+        scheduledLocal: localDt,
+        selectedDoctorId: nextDoctorId,
+        location: nextLocation,
+        professionalName: nextProfessional,
+        status: item.status,
+        reminderEnabled: nextReminder,
+        notes: nextNotes,
+      }),
+    );
+    setShowQuickDoctor(false);
+    setConfirmDeleteId(null);
+    setConfirmDiscardOpen(false);
+    setPendingDiscardAction(null);
+    setConflictMessage(null);
+    setShowForm(true);
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function requestProtectedTransition(action: () => void) {
+    if (showForm && isDirty) {
+      setPendingDiscardAction(() => action);
+      setConfirmDiscardOpen(true);
+      requestAnimationFrame(() => {
+        formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      return;
+    }
+    action();
+  }
+
   function handleSelectDoctor(doctorId: string) {
     setSelectedDoctorId(doctorId);
-    const chosen = activeDoctors.find((d) => d.id === doctorId);
+    const chosen = doctorSelectOptions.find((d) => d.id === doctorId);
     if (chosen) {
       setProfessionalName(
         chosen.specialty
@@ -225,13 +420,181 @@ export function AppointmentsSection({
     }
   }
 
-  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+  async function handleReloadLatestFromServer() {
+    if (!editingAppointment) return;
+    setReloadingLatest(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { data, error } = await supabase
+        .from("baby_appointments")
+        .select(
+          "id, family_id, baby_id, doctor_id, title, scheduled_at, location, professional_name, status, reminder_enabled, notes, created_by, updated_by, deleted_at, created_at, updated_at, author:profiles!baby_appointments_created_by_fkey(id, full_name), editor:profiles!baby_appointments_updated_by_fkey(id, full_name)",
+        )
+        .eq("id", editingAppointment.id)
+        .eq("family_id", familyId)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (error) {
+        onFeedback("error", translateAuthError(error.message));
+        return;
+      }
+      if (!data) {
+        onFeedback(
+          "error",
+          "Esta consulta não está mais disponível (foi removida por outro responsável).",
+        );
+        resetAndCloseForm();
+        router.refresh();
+        return;
+      }
+
+      const authorRaw = Array.isArray(data.author) ? data.author[0] : data.author;
+      const editorRaw = Array.isArray(data.editor) ? data.editor[0] : data.editor;
+      const docId = (data.doctor_id as string | null) ?? null;
+      const allDocs = [...doctors, ...inlineDoctors];
+      const linkedDoc = docId
+        ? (allDocs.find((d) => d.id === docId) ?? editingAppointment.doctor ?? null)
+        : null;
+
+      const latest: BabyAppointmentRecord = {
+        id: data.id as string,
+        family_id: data.family_id as string,
+        baby_id: data.baby_id as string,
+        doctor_id: docId,
+        doctor: linkedDoc
+          ? {
+              id: linkedDoc.id,
+              full_name: linkedDoc.full_name,
+              crm_number: linkedDoc.crm_number,
+              crm_state: linkedDoc.crm_state,
+              specialty: linkedDoc.specialty,
+              clinic_name: linkedDoc.clinic_name,
+              is_active: linkedDoc.is_active,
+            }
+          : null,
+        title: data.title as string,
+        scheduled_at: data.scheduled_at as string,
+        location: (data.location as string | null) ?? null,
+        professional_name: (data.professional_name as string | null) ?? null,
+        status: data.status as AppointmentStatus,
+        reminder_enabled: Boolean(data.reminder_enabled),
+        notes: (data.notes as string | null) ?? null,
+        created_by: data.created_by as string,
+        author_name: String(
+          (authorRaw as { full_name?: string } | null)?.full_name ||
+            editingAppointment.author_name ||
+            "Responsável",
+        ),
+        updated_by: (data.updated_by as string | null) ?? null,
+        editor_name:
+          (editorRaw as { full_name?: string } | null)?.full_name ?? null,
+        deleted_at: (data.deleted_at as string | null) ?? null,
+        created_at: data.created_at as string,
+        updated_at: data.updated_at as string,
+      };
+
+      populateEditForm(latest);
+      onFeedback("success", "Versão mais recente da consulta carregada.");
+      router.refresh();
+    } catch {
+      onFeedback("error", "Erro ao recarregar os dados atuais da consulta.");
+    } finally {
+      setReloadingLatest(false);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     let scheduledAtIso: string;
     try {
-      scheduledAtIso = localDateTimeToUtcIso(scheduledLocal, timeZone);
+      if (
+        editingAppointment &&
+        scheduledLocal === initialScheduledLocal &&
+        originalScheduledAtIso
+      ) {
+        scheduledAtIso = originalScheduledAtIso;
+      } else {
+        scheduledAtIso = localDateTimeToUtcIso(scheduledLocal, timeZone);
+      }
     } catch {
       onFeedback("error", "Informe uma data e horário válidos para a consulta.");
+      return;
+    }
+
+    if (editingAppointment) {
+      if (!expectedUpdatedAt) {
+        onFeedback("error", "Não foi possível confirmar a versão do registro.");
+        return;
+      }
+      const parsedUpdate = updateAppointmentSchema.safeParse({
+        id: editingAppointment.id,
+        expectedUpdatedAt,
+        doctorId: selectedDoctorId || null,
+        title,
+        scheduledAt: scheduledAtIso,
+        location,
+        professionalName,
+        status,
+        reminderEnabled,
+        notes,
+      });
+
+      if (!parsedUpdate.success) {
+        onFeedback(
+          "error",
+          parsedUpdate.error.issues[0]?.message ??
+            "Verifique os dados da consulta.",
+        );
+        return;
+      }
+
+      setSaving(true);
+      setConflictMessage(null);
+      try {
+        const supabase = createBrowserSupabaseClient();
+        const { data: updatedRows, error } = await supabase
+          .from("baby_appointments")
+          .update({
+            doctor_id: parsedUpdate.data.doctorId,
+            title: parsedUpdate.data.title,
+            scheduled_at: parsedUpdate.data.scheduledAt,
+            location: parsedUpdate.data.location,
+            professional_name: parsedUpdate.data.professionalName,
+            status: parsedUpdate.data.status ?? editingAppointment.status,
+            reminder_enabled: parsedUpdate.data.reminderEnabled,
+            notes: parsedUpdate.data.notes,
+            updated_by: userId,
+          })
+          .eq("id", editingAppointment.id)
+          .eq("family_id", familyId)
+          .eq("updated_at", expectedUpdatedAt)
+          .is("deleted_at", null)
+          .select("id, updated_at");
+
+        if (error) {
+          onFeedback("error", translateAuthError(error.message));
+          return;
+        }
+
+        if (!updatedRows || updatedRows.length === 0) {
+          setConflictMessage(
+            "Esta consulta foi alterada ou removida por outro responsável enquanto você editava. Recarregue a versão mais recente antes de salvar.",
+          );
+          return;
+        }
+
+        resetAndCloseForm();
+        onFeedback("success", "Consulta atualizada com sucesso!");
+        router.refresh();
+      } catch {
+        onFeedback(
+          "error",
+          "Erro inesperado ao atualizar a consulta. Seus dados foram preservados.",
+        );
+      } finally {
+        setSaving(false);
+      }
       return;
     }
 
@@ -278,14 +641,7 @@ export function AppointmentsSection({
         return;
       }
 
-      setTitle("");
-      setSelectedDoctorId("");
-      setLocation("");
-      setProfessionalName("");
-      setNotes("");
-      setReminderEnabled(false);
-      setShowQuickDoctor(false);
-      setShowForm(false);
+      resetAndCloseForm();
       onFeedback("success", "Consulta salva na agenda do bebê!");
       router.refresh();
     } catch {
@@ -295,21 +651,25 @@ export function AppointmentsSection({
     }
   }
 
-  async function handleUpdateStatus(id: string, status: AppointmentStatus) {
+  async function handleUpdateStatus(id: string, nextStatus: AppointmentStatus) {
     setBusyId(id);
     try {
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase
         .from("baby_appointments")
-        .update({ status })
-        .eq("id", id);
+        .update({ status: nextStatus, updated_by: userId })
+        .eq("id", id)
+        .eq("family_id", familyId);
       if (error) {
         onFeedback("error", translateAuthError(error.message));
         return;
       }
+      if (editingAppointment?.id === id) {
+        resetAndCloseForm();
+      }
       onFeedback(
         "success",
-        `Consulta marcada como ${APPOINTMENT_STATUS_LABELS_PT_BR[status].toLowerCase()}.`,
+        `Consulta marcada como ${APPOINTMENT_STATUS_LABELS_PT_BR[nextStatus].toLowerCase()}.`,
       );
       router.refresh();
     } catch {
@@ -325,11 +685,15 @@ export function AppointmentsSection({
       const supabase = createBrowserSupabaseClient();
       const { error } = await supabase
         .from("baby_appointments")
-        .update({ deleted_at: new Date().toISOString() })
-        .eq("id", id);
+        .update({ deleted_at: new Date().toISOString(), updated_by: userId })
+        .eq("id", id)
+        .eq("family_id", familyId);
       if (error) {
         onFeedback("error", translateAuthError(error.message));
         return;
+      }
+      if (editingAppointment?.id === id) {
+        resetAndCloseForm();
       }
       setConfirmDeleteId(null);
       onFeedback("success", "Consulta removida da agenda (auditoria preservada).");
@@ -340,6 +704,9 @@ export function AppointmentsSection({
       setBusyId(null);
     }
   }
+
+  const formCanRender =
+    showForm && (editingAppointment ? canModify(editingAppointment) : canCreate);
 
   return (
     <section className="space-y-4">
@@ -359,10 +726,16 @@ export function AppointmentsSection({
             </div>
           </div>
 
-          {canCreate && (
+          {(canCreate || showForm) && (
             <button
               type="button"
-              onClick={() => setShowForm((prev) => !prev)}
+              onClick={() => {
+                if (showForm) {
+                  requestProtectedTransition(resetAndCloseForm);
+                } else {
+                  openCreateForm();
+                }
+              }}
               className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#6D28D9]"
             >
               <Plus aria-hidden="true" className="h-4 w-4" />
@@ -371,12 +744,62 @@ export function AppointmentsSection({
           )}
         </div>
 
-        {/* Formulário curto de nova consulta */}
-        {showForm && canCreate && (
+        {/* Formulário curto de nova consulta ou edição */}
+        {formCanRender && (
           <form
-            onSubmit={handleCreate}
+            ref={formRef}
+            onSubmit={handleSubmit}
             className="mt-4 space-y-3.5 rounded-[20px] border border-[#DDD6FE] bg-[#FAF8FF] p-4"
           >
+            {editingAppointment && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD6FE]/70 pb-2.5">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#172554]">
+                    Editar consulta
+                  </h3>
+                  <p className="text-[11px] text-[#64748B]">
+                    Registrado por{" "}
+                    <strong className="text-[#172554]">
+                      {editingAppointment.author_name}
+                    </strong>
+                    {editingAppointment.updated_by &&
+                      editingAppointment.editor_name && (
+                        <span className="ml-1.5 text-[#6D28D9]">
+                          · Última edição por {editingAppointment.editor_name}
+                        </span>
+                      )}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {confirmDiscardOpen && (
+              <UnsavedChangesBanner
+                onContinue={() => {
+                  setConfirmDiscardOpen(false);
+                  setPendingDiscardAction(null);
+                }}
+                onDiscard={() => {
+                  const action = pendingDiscardAction;
+                  setConfirmDiscardOpen(false);
+                  setPendingDiscardAction(null);
+                  if (action) {
+                    action();
+                  } else {
+                    resetAndCloseForm();
+                  }
+                }}
+              />
+            )}
+
+            {conflictMessage && (
+              <ConcurrentEditBanner
+                message={conflictMessage}
+                reloading={reloadingLatest}
+                onReload={() => void handleReloadLatestFromServer()}
+                onCloseWithoutOverwrite={resetAndCloseForm}
+              />
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label
@@ -415,7 +838,7 @@ export function AppointmentsSection({
             </div>
 
             {/* Seleção de médico cadastrado ou cadastro rápido inline sem perder os campos da consulta */}
-            {(activeDoctors.length > 0 || canManageDoctors) && (
+            {(doctorSelectOptions.length > 0 || canManageDoctors) && (
               <div className="space-y-2.5 rounded-2xl border border-[#BAE6FD] bg-white p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
@@ -447,17 +870,18 @@ export function AppointmentsSection({
                   className={FORM_INPUT_CLASS}
                 >
                   <option value="">
-                    {activeDoctors.length > 0
+                    {doctorSelectOptions.length > 0
                       ? "Selecionar médico da família (ou preencher manualmente abaixo)"
                       : "Nenhum médico cadastrado — clique em Cadastrar novo médico"}
                   </option>
-                  {activeDoctors.map((doc) => (
+                  {doctorSelectOptions.map((doc) => (
                     <option key={doc.id} value={doc.id}>
                       {doc.full_name}
                       {doc.crm_number && doc.crm_state
                         ? ` — CRM ${doc.crm_number}/${doc.crm_state}`
                         : ""}
                       {doc.specialty ? ` (${doc.specialty})` : ""}
+                      {!doc.is_active ? " (Arquivado)" : ""}
                     </option>
                   ))}
                 </select>
@@ -665,6 +1089,33 @@ export function AppointmentsSection({
               />
             </div>
 
+            {isEditing && (
+              <div>
+                <label
+                  htmlFor="appt-status"
+                  className="block text-xs font-bold text-[#172554]"
+                >
+                  Status da consulta
+                </label>
+                <select
+                  id="appt-status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as AppointmentStatus)}
+                  className={`mt-1 ${FORM_INPUT_CLASS}`}
+                >
+                  {(
+                    Object.entries(APPOINTMENT_STATUS_LABELS_PT_BR) as Array<
+                      [AppointmentStatus, string]
+                    >
+                  ).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#172554]">
               <input
                 type="checkbox"
@@ -680,13 +1131,27 @@ export function AppointmentsSection({
                 <Info aria-hidden="true" className="h-3.5 w-3.5 text-[#7C3AED]" />
                 <span>Sem integração com calendário externo sem consentimento.</span>
               </span>
-              <button
-                type="submit"
-                disabled={saving}
-                className="min-h-11 cursor-pointer rounded-2xl bg-[#7C3AED] px-5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9] disabled:opacity-60"
-              >
-                {saving ? "Salvando..." : "Salvar consulta"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving || reloadingLatest}
+                  onClick={() => requestProtectedTransition(resetAndCloseForm)}
+                  className="min-h-11 cursor-pointer rounded-2xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-extrabold text-[#172554] transition hover:bg-[#F8FAFC] disabled:opacity-60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || reloadingLatest}
+                  className="min-h-11 cursor-pointer rounded-2xl bg-[#7C3AED] px-5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9] disabled:opacity-60"
+                >
+                  {saving
+                    ? "Salvando..."
+                    : isEditing
+                      ? "Salvar alterações"
+                      : "Salvar consulta"}
+                </button>
+              </div>
             </div>
           </form>
         )}
@@ -726,7 +1191,7 @@ export function AppointmentsSection({
                 canCreate && !showForm ? "Agendar consulta" : undefined
               }
               onAction={
-                canCreate && !showForm ? () => setShowForm(true) : undefined
+                canCreate && !showForm ? openCreateForm : undefined
               }
             />
           ) : (
@@ -819,7 +1284,16 @@ export function AppointmentsSection({
                         </p>
                       )}
                       <p className="pt-1 text-[11px]">
-                        Por <strong className="text-[#172554]">{item.author_name}</strong>
+                        Registrado por{" "}
+                        <strong className="text-[#172554]">
+                          {item.author_name}
+                        </strong>
+                        {item.updated_by && item.editor_name && (
+                          <span className="ml-1.5 font-semibold text-[#6D28D9]">
+                            · Editado por {item.editor_name} (
+                            {formatDateTimeBR(item.updated_at, timeZone)})
+                          </span>
+                        )}
                       </p>
                     </div>
 
@@ -857,6 +1331,19 @@ export function AppointmentsSection({
                             </button>
                           </>
                         )}
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() =>
+                            requestProtectedTransition(() =>
+                              populateEditForm(item),
+                            )
+                          }
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-xl border border-[#DDD6FE] bg-white px-3 py-1 text-xs font-bold text-[#6D28D9] hover:bg-[#FAF8FF] disabled:opacity-60"
+                        >
+                          <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span>Editar</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() =>

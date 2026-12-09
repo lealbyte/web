@@ -973,3 +973,15 @@ export const updateGrowthMeasurementSchema = z
     },
   );
 
+export const updateVaccineSchema = createVaccineSchema
+  .omit({
+    familyId: true,
+    babyId: true,
+    idempotencyKey: true,
+  })
+  .extend({
+    id: uuidSchema,
+    expectedUpdatedAt: utcTimestampSchema,
+  });
+
+

@@ -424,6 +424,11 @@ export function VaccineCalendarTimeline({
                                       Sem comprovante anexado
                                     </span>
                                   )}
+                                  {rec.updated_by && rec.editor_name && (
+                                    <span className="text-[10px] font-semibold text-[#6D28D9]">
+                                      · Editado por {rec.editor_name}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             )}
@@ -536,6 +541,11 @@ export function VaccineCalendarTimeline({
                       {rec.clinic_or_location
                         ? ` · ${rec.clinic_or_location}`
                         : ""}
+                      {rec.updated_by && rec.editor_name ? (
+                        <span className="ml-1.5 font-semibold text-[#6D28D9]">
+                          · Editado por {rec.editor_name}
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">

@@ -11,7 +11,7 @@ import {
   Syringe,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   VACCINE_DOSE_LABELS_PT_BR,
   VACCINE_LOCATION_TYPE_LABELS_PT_BR,
@@ -26,7 +26,10 @@ import {
   type VaccineScheduleSource,
   type VaccineVerificationStatus,
 } from "@babycare/types";
-import { createVaccineSchema } from "@babycare/validation";
+import {
+  createVaccineSchema,
+  updateVaccineSchema,
+} from "@babycare/validation";
 import {
   VACCINE_ANATOMICAL_SITES_PT_BR,
   VACCINE_MANUFACTURERS_PT_BR,
@@ -35,6 +38,7 @@ import {
   buildPrivateVaccineReceiptPath,
   checkVaccineEntryConflicts,
   detectPotentialDuplicateVaccineRecord,
+  formatDateTimeBR,
   formatIsoDateBR,
   getLocalDateKey,
   getVaccineCatalogItem,
@@ -43,7 +47,12 @@ import {
   type EvaluatedVaccineSlot,
   type VaccineCatalogItem,
 } from "@babycare/domain";
-import { FORM_INPUT_CLASS, PhotoUploader } from "@/components/ui";
+import {
+  ConcurrentEditBanner,
+  FORM_INPUT_CLASS,
+  PhotoUploader,
+  UnsavedChangesBanner,
+} from "@/components/ui";
 import {
   PRIVATE_MEDIA_BUCKET,
   preparePrivateImageForUpload,
@@ -67,6 +76,7 @@ interface VaccineRecordFormProps {
   historicalMode?: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onReloaded?: () => void;
   onFeedback: (type: "success" | "error", text: string) => void;
 }
 
@@ -77,6 +87,33 @@ const ATTACHMENT_KIND_LABELS: Record<VaccineAttachmentKind, string> = {
   declaration: "Declaração da clínica / UBS",
   other: "Outro documento",
 };
+
+function buildVaccineSnapshot(fields: {
+  useCustomVaccine: boolean;
+  selectedVaccineCode: string;
+  customVaccineName: string;
+  doseCode: VaccineDoseCode;
+  customDoseLabel: string;
+  administeredOn: string;
+  administeredTime: string;
+  manufacturerSelect: string;
+  customManufacturer: string;
+  lotNumber: string;
+  locationType: VaccineLocationType | "";
+  clinicOrLocation: string;
+  doctorId: string;
+  professionalName: string;
+  administrationRoute: string;
+  anatomicalSite: string;
+  isHistoricalEntry: boolean;
+  recordOrigin: VaccineRecordOrigin;
+  verificationStatus: VaccineVerificationStatus;
+  notes: string;
+  adverseReactionNotes: string;
+  hasNewReceipt: boolean;
+}): string {
+  return JSON.stringify(fields);
+}
 
 export function VaccineRecordForm({
   familyId,
@@ -94,8 +131,10 @@ export function VaccineRecordForm({
   historicalMode = false,
   onClose,
   onSaved,
+  onReloaded,
   onFeedback,
 }: VaccineRecordFormProps) {
+  const formTopRef = useRef<HTMLFormElement | null>(null);
   const todayKey = getLocalDateKey(new Date().toISOString(), timeZone);
   const isEditing = Boolean(editingVaccine);
 
@@ -112,17 +151,86 @@ export function VaccineRecordForm({
     return null;
   }, [editingVaccine, prefillSlot]);
 
+  const initialUseCustomVaccine = Boolean(
+    editingVaccine && !editingVaccine.vaccine_code,
+  );
+  const initialSelectedVaccineCode = initialCatalogItem?.code ?? "";
+  const initialCustomVaccineName =
+    editingVaccine && !editingVaccine.vaccine_code
+      ? editingVaccine.vaccine_name
+      : "";
+
+  const initialDoseSuggestion = suggestNextDoseForVaccine({
+    vaccineCode: initialCatalogItem?.code ?? null,
+    scheduleSource: activeSchedule,
+    existingRecords: existingVaccines.filter(
+      (v) => !editingVaccine || v.id !== editingVaccine.id,
+    ),
+  });
+  const initialDoseCode: VaccineDoseCode =
+    editingVaccine?.dose_code ??
+    prefillSlot?.rule.doseCode ??
+    initialDoseSuggestion.suggestedDoseCode;
+  const initialCustomDoseLabel = editingVaccine?.dose_label ?? "";
+  const initialAdministeredOn =
+    editingVaccine?.administered_on ?? (historicalMode ? "" : todayKey);
+  const initialAdministeredTime =
+    editingVaccine?.administered_time?.slice(0, 5) ?? "";
+
+  const initialManufacturer = editingVaccine?.manufacturer ?? "";
+  const isPresetManufacturer =
+    initialManufacturer === "" ||
+    (VACCINE_MANUFACTURERS_PT_BR as readonly string[]).includes(
+      initialManufacturer,
+    );
+  const initialManufacturerSelect = isPresetManufacturer
+    ? initialManufacturer
+    : "Outro";
+  const initialCustomManufacturer = isPresetManufacturer
+    ? ""
+    : initialManufacturer;
+  const initialLotNumber = editingVaccine?.lot_number ?? "";
+  const initialLocationType: VaccineLocationType | "" =
+    editingVaccine?.location_type ??
+    (activeSchedule === "pni" ? "ubs" : "private_clinic");
+  const initialClinicOrLocation = editingVaccine?.clinic_or_location ?? "";
+  const initialDoctorId = editingVaccine?.doctor_id ?? "";
+  const initialProfessionalName = editingVaccine?.professional_name ?? "";
+  const initialAdministrationRoute =
+    editingVaccine?.administration_route ??
+    initialCatalogItem?.allowedRoutes[0] ??
+    "";
+  const initialAnatomicalSite =
+    editingVaccine?.anatomical_site ??
+    initialCatalogItem?.suggestedSites[0] ??
+    "";
+  const initialIsHistoricalEntry =
+    editingVaccine?.is_historical_entry ?? historicalMode;
+  const initialRecordOrigin: VaccineRecordOrigin =
+    editingVaccine?.record_origin ??
+    (historicalMode ? "physical_card" : "manual_family");
+  const initialVerificationStatus: VaccineVerificationStatus =
+    editingVaccine?.verification_status ?? "family_reported";
+  const initialNotes = editingVaccine?.notes ?? "";
+  const initialAdverseReactionNotes =
+    editingVaccine?.adverse_reaction_notes ?? "";
+
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | null>(
+    editingVaccine?.updated_at ?? null,
+  );
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [reloadingLatest, setReloadingLatest] = useState(false);
+
   const [useCustomVaccine, setUseCustomVaccine] = useState<boolean>(
-    Boolean(editingVaccine && !editingVaccine.vaccine_code),
+    initialUseCustomVaccine,
   );
   const [catalogSearch, setCatalogSearch] = useState("");
   const [selectedVaccineCode, setSelectedVaccineCode] = useState<string>(
-    initialCatalogItem?.code ?? "",
+    initialSelectedVaccineCode,
   );
   const [customVaccineName, setCustomVaccineName] = useState<string>(
-    editingVaccine && !editingVaccine.vaccine_code
-      ? editingVaccine.vaccine_name
-      : "",
+    initialCustomVaccineName,
   );
 
   const selectedCatalogItem = useMemo(
@@ -145,79 +253,54 @@ export function VaccineRecordForm({
     [selectedCatalogItem, activeSchedule, existingVaccines, editingVaccine],
   );
 
-  const [doseCode, setDoseCode] = useState<VaccineDoseCode>(
-    editingVaccine?.dose_code ??
-      prefillSlot?.rule.doseCode ??
-      doseSuggestion.suggestedDoseCode,
-  );
+  const [doseCode, setDoseCode] = useState<VaccineDoseCode>(initialDoseCode);
   const [customDoseLabel, setCustomDoseLabel] = useState<string>(
-    editingVaccine?.dose_label ?? "",
+    initialCustomDoseLabel,
   );
 
   const [administeredOn, setAdministeredOn] = useState<string>(
-    editingVaccine?.administered_on ??
-      (historicalMode ? "" : todayKey),
+    initialAdministeredOn,
   );
   const [administeredTime, setAdministeredTime] = useState<string>(
-    editingVaccine?.administered_time?.slice(0, 5) ?? "",
+    initialAdministeredTime,
   );
-
-  const initialManufacturer = editingVaccine?.manufacturer ?? "";
-  const isPresetManufacturer =
-    initialManufacturer === "" ||
-    (VACCINE_MANUFACTURERS_PT_BR as readonly string[]).includes(
-      initialManufacturer,
-    );
 
   const [manufacturerSelect, setManufacturerSelect] = useState<string>(
-    isPresetManufacturer ? initialManufacturer : "Outro",
+    initialManufacturerSelect,
   );
   const [customManufacturer, setCustomManufacturer] = useState<string>(
-    isPresetManufacturer ? "" : initialManufacturer,
+    initialCustomManufacturer,
   );
 
-  const [lotNumber, setLotNumber] = useState<string>(
-    editingVaccine?.lot_number ?? "",
-  );
+  const [lotNumber, setLotNumber] = useState<string>(initialLotNumber);
   const [locationType, setLocationType] = useState<VaccineLocationType | "">(
-    editingVaccine?.location_type ??
-      (activeSchedule === "pni" ? "ubs" : "private_clinic"),
+    initialLocationType,
   );
   const [clinicOrLocation, setClinicOrLocation] = useState<string>(
-    editingVaccine?.clinic_or_location ?? "",
+    initialClinicOrLocation,
   );
-  const [doctorId, setDoctorId] = useState<string>(
-    editingVaccine?.doctor_id ?? "",
-  );
+  const [doctorId, setDoctorId] = useState<string>(initialDoctorId);
   const [professionalName, setProfessionalName] = useState<string>(
-    editingVaccine?.professional_name ?? "",
+    initialProfessionalName,
   );
   const [administrationRoute, setAdministrationRoute] = useState<string>(
-    editingVaccine?.administration_route ??
-      initialCatalogItem?.allowedRoutes[0] ??
-      "",
+    initialAdministrationRoute,
   );
   const [anatomicalSite, setAnatomicalSite] = useState<string>(
-    editingVaccine?.anatomical_site ??
-      initialCatalogItem?.suggestedSites[0] ??
-      "",
+    initialAnatomicalSite,
   );
 
   const [isHistoricalEntry, setIsHistoricalEntry] = useState<boolean>(
-    editingVaccine?.is_historical_entry ?? historicalMode,
+    initialIsHistoricalEntry,
   );
-  const [recordOrigin, setRecordOrigin] = useState<VaccineRecordOrigin>(
-    editingVaccine?.record_origin ??
-      (historicalMode ? "physical_card" : "manual_family"),
-  );
+  const [recordOrigin, setRecordOrigin] =
+    useState<VaccineRecordOrigin>(initialRecordOrigin);
   const [verificationStatus, setVerificationStatus] =
-    useState<VaccineVerificationStatus>(
-      editingVaccine?.verification_status ?? "family_reported",
-    );
+    useState<VaccineVerificationStatus>(initialVerificationStatus);
 
-  const [notes, setNotes] = useState<string>(editingVaccine?.notes ?? "");
+  const [notes, setNotes] = useState<string>(initialNotes);
   const [adverseReactionNotes, setAdverseReactionNotes] = useState<string>(
-    editingVaccine?.adverse_reaction_notes ?? "",
+    initialAdverseReactionNotes,
   );
 
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -225,6 +308,74 @@ export function VaccineRecordForm({
     historicalMode ? "card_photo" : "receipt",
   );
   const [saving, setSaving] = useState(false);
+
+  const [baselineSnapshot, setBaselineSnapshot] = useState<string>(() =>
+    buildVaccineSnapshot({
+      useCustomVaccine: initialUseCustomVaccine,
+      selectedVaccineCode: initialSelectedVaccineCode,
+      customVaccineName: initialCustomVaccineName,
+      doseCode: initialDoseCode,
+      customDoseLabel: initialCustomDoseLabel,
+      administeredOn: initialAdministeredOn,
+      administeredTime: initialAdministeredTime,
+      manufacturerSelect: initialManufacturerSelect,
+      customManufacturer: initialCustomManufacturer,
+      lotNumber: initialLotNumber,
+      locationType: initialLocationType,
+      clinicOrLocation: initialClinicOrLocation,
+      doctorId: initialDoctorId,
+      professionalName: initialProfessionalName,
+      administrationRoute: initialAdministrationRoute,
+      anatomicalSite: initialAnatomicalSite,
+      isHistoricalEntry: initialIsHistoricalEntry,
+      recordOrigin: initialRecordOrigin,
+      verificationStatus: initialVerificationStatus,
+      notes: initialNotes,
+      adverseReactionNotes: initialAdverseReactionNotes,
+      hasNewReceipt: false,
+    }),
+  );
+
+  const currentSnapshot = buildVaccineSnapshot({
+    useCustomVaccine,
+    selectedVaccineCode,
+    customVaccineName,
+    doseCode,
+    customDoseLabel,
+    administeredOn,
+    administeredTime,
+    manufacturerSelect,
+    customManufacturer,
+    lotNumber,
+    locationType,
+    clinicOrLocation,
+    doctorId,
+    professionalName,
+    administrationRoute,
+    anatomicalSite,
+    isHistoricalEntry,
+    recordOrigin,
+    verificationStatus,
+    notes,
+    adverseReactionNotes,
+    hasNewReceipt: Boolean(receiptFile),
+  });
+  const isDirty = currentSnapshot !== baselineSnapshot;
+
+  function requestClose() {
+    if (saving || reloadingLatest) return;
+    if (isDirty) {
+      setConfirmDiscardOpen(true);
+      requestAnimationFrame(() => {
+        formTopRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
+      });
+      return;
+    }
+    onClose();
+  }
 
   const activeDoctors = useMemo(
     () => doctors.filter((d) => d.is_active || d.id === doctorId),
@@ -335,6 +486,129 @@ export function VaccineRecordForm({
     setAnatomicalSite(item.suggestedSites[0] ?? "");
   }
 
+  async function handleReloadLatestFromServer() {
+    if (!editingVaccine) return;
+    setReloadingLatest(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { data, error } = await supabase
+        .from("baby_vaccines")
+        .select("*")
+        .eq("id", editingVaccine.id)
+        .eq("family_id", familyId)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (error) {
+        onFeedback("error", translateAuthError(error.message));
+        return;
+      }
+      if (!data) {
+        onFeedback(
+          "error",
+          "Este registro de vacina foi removido por outro responsável.",
+        );
+        onReloaded?.();
+        onClose();
+        return;
+      }
+
+      const nextUseCustom = !data.vaccine_code;
+      const nextCode = (data.vaccine_code as string | null) ?? "";
+      const nextCustomName = nextUseCustom
+        ? String(data.vaccine_name ?? "")
+        : "";
+      const nextDoseCode =
+        (data.dose_code as VaccineDoseCode | null) ?? "dose_1";
+      const nextCustomDose = (data.dose_label as string | null) ?? "";
+      const nextAdminOn = String(data.administered_on ?? "");
+      const nextAdminTime = data.administered_time
+        ? String(data.administered_time).slice(0, 5)
+        : "";
+      const rawManuf = (data.manufacturer as string | null) ?? "";
+      const presetManuf =
+        rawManuf === "" ||
+        (VACCINE_MANUFACTURERS_PT_BR as readonly string[]).includes(rawManuf);
+      const nextManufSelect = presetManuf ? rawManuf : "Outro";
+      const nextCustomManuf = presetManuf ? "" : rawManuf;
+      const nextLot = (data.lot_number as string | null) ?? "";
+      const nextLocType =
+        (data.location_type as VaccineLocationType | null) ?? "";
+      const nextClinic = (data.clinic_or_location as string | null) ?? "";
+      const nextDocId = (data.doctor_id as string | null) ?? "";
+      const nextProf = (data.professional_name as string | null) ?? "";
+      const nextRoute = (data.administration_route as string | null) ?? "";
+      const nextSite = (data.anatomical_site as string | null) ?? "";
+      const nextHistorical = Boolean(data.is_historical_entry);
+      const nextOrigin =
+        (data.record_origin as VaccineRecordOrigin | null) ?? "manual_family";
+      const nextVerif =
+        (data.verification_status as VaccineVerificationStatus | null) ??
+        "family_reported";
+      const nextNotes = (data.notes as string | null) ?? "";
+      const nextAdverse = (data.adverse_reaction_notes as string | null) ?? "";
+      const nextUpdatedAt = String(data.updated_at ?? "");
+
+      setUseCustomVaccine(nextUseCustom);
+      setSelectedVaccineCode(nextCode);
+      setCustomVaccineName(nextCustomName);
+      setDoseCode(nextDoseCode);
+      setCustomDoseLabel(nextCustomDose);
+      setAdministeredOn(nextAdminOn);
+      setAdministeredTime(nextAdminTime);
+      setManufacturerSelect(nextManufSelect);
+      setCustomManufacturer(nextCustomManuf);
+      setLotNumber(nextLot);
+      setLocationType(nextLocType);
+      setClinicOrLocation(nextClinic);
+      setDoctorId(nextDocId);
+      setProfessionalName(nextProf);
+      setAdministrationRoute(nextRoute);
+      setAnatomicalSite(nextSite);
+      setIsHistoricalEntry(nextHistorical);
+      setRecordOrigin(nextOrigin);
+      setVerificationStatus(nextVerif);
+      setNotes(nextNotes);
+      setAdverseReactionNotes(nextAdverse);
+      setReceiptFile(null);
+      setExpectedUpdatedAt(nextUpdatedAt);
+      setConflictMessage(null);
+      setConfirmDiscardOpen(false);
+      setBaselineSnapshot(
+        buildVaccineSnapshot({
+          useCustomVaccine: nextUseCustom,
+          selectedVaccineCode: nextCode,
+          customVaccineName: nextCustomName,
+          doseCode: nextDoseCode,
+          customDoseLabel: nextCustomDose,
+          administeredOn: nextAdminOn,
+          administeredTime: nextAdminTime,
+          manufacturerSelect: nextManufSelect,
+          customManufacturer: nextCustomManuf,
+          lotNumber: nextLot,
+          locationType: nextLocType,
+          clinicOrLocation: nextClinic,
+          doctorId: nextDocId,
+          professionalName: nextProf,
+          administrationRoute: nextRoute,
+          anatomicalSite: nextSite,
+          isHistoricalEntry: nextHistorical,
+          recordOrigin: nextOrigin,
+          verificationStatus: nextVerif,
+          notes: nextNotes,
+          adverseReactionNotes: nextAdverse,
+          hasNewReceipt: false,
+        }),
+      );
+      onReloaded?.();
+      onFeedback("success", "Versão mais recente da vacina carregada.");
+    } catch {
+      onFeedback("error", "Erro ao recarregar os dados atuais da vacina.");
+    } finally {
+      setReloadingLatest(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -385,9 +659,7 @@ export function VaccineRecordForm({
         : selectedCatalogItem.availableIn[0] ?? "other"
       : "other";
 
-    const parsed = createVaccineSchema.safeParse({
-      familyId,
-      babyId,
+    const validatedFields = {
       vaccineCode: selectedCatalogItem?.code ?? null,
       vaccineName: effectiveVaccineName,
       administeredOn,
@@ -412,8 +684,20 @@ export function VaccineRecordForm({
       needsReview,
       reviewReason,
       notes: notes || null,
-      idempotencyKey: crypto.randomUUID(),
-    });
+    };
+
+    const parsed = isEditing && editingVaccine
+      ? updateVaccineSchema.safeParse({
+          id: editingVaccine.id,
+          expectedUpdatedAt: expectedUpdatedAt ?? "",
+          ...validatedFields,
+        })
+      : createVaccineSchema.safeParse({
+          familyId,
+          babyId,
+          ...validatedFields,
+          idempotencyKey: crypto.randomUUID(),
+        });
 
     if (!parsed.success) {
       onFeedback(
@@ -424,6 +708,7 @@ export function VaccineRecordForm({
     }
 
     setSaving(true);
+    setConflictMessage(null);
     try {
       const supabase = createBrowserSupabaseClient();
       const targetVaccineId = editingVaccine?.id ?? crypto.randomUUID();
@@ -497,14 +782,43 @@ export function VaccineRecordForm({
       };
 
       if (isEditing && editingVaccine) {
-        const { error } = await supabase
+        const { data: updatedRows, error } = await supabase
           .from("baby_vaccines")
-          .update(payload)
+          .update({
+            ...payload,
+            updated_by: userId,
+          })
           .eq("id", editingVaccine.id)
-          .eq("family_id", familyId);
+          .eq("family_id", familyId)
+          .eq("updated_at", expectedUpdatedAt ?? editingVaccine.updated_at)
+          .is("deleted_at", null)
+          .select("id, updated_at");
 
         if (error) {
+          if (preparedUploadMeta) {
+            await supabase.storage
+              .from(PRIVATE_MEDIA_BUCKET)
+              .remove([preparedUploadMeta.path]);
+          }
           onFeedback("error", translateAuthError(error.message));
+          return;
+        }
+
+        if (!updatedRows || updatedRows.length === 0) {
+          if (preparedUploadMeta) {
+            await supabase.storage
+              .from(PRIVATE_MEDIA_BUCKET)
+              .remove([preparedUploadMeta.path]);
+          }
+          setConflictMessage(
+            "Este registro de vacina foi alterado ou removido por outro responsável enquanto você editava. Recarregue a versão mais recente antes de salvar.",
+          );
+          requestAnimationFrame(() => {
+            formTopRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "nearest",
+            });
+          });
           return;
         }
       } else {
@@ -513,11 +827,16 @@ export function VaccineRecordForm({
           family_id: familyId,
           baby_id: babyId,
           ...payload,
-          idempotency_key: parsed.data.idempotencyKey,
+          idempotency_key: crypto.randomUUID(),
           created_by: userId,
         });
 
         if (error) {
+          if (preparedUploadMeta) {
+            await supabase.storage
+              .from(PRIVATE_MEDIA_BUCKET)
+              .remove([preparedUploadMeta.path]);
+          }
           onFeedback("error", translateAuthError(error.message));
           return;
         }
@@ -570,6 +889,7 @@ export function VaccineRecordForm({
 
   return (
     <form
+      ref={formTopRef}
       onSubmit={handleSubmit}
       className="space-y-5 rounded-[24px] border border-[#DDD6FE] bg-white p-5 shadow-[0_8px_24px_-6px_rgba(124,58,237,0.12)] sm:p-6"
     >
@@ -601,17 +921,51 @@ export function VaccineRecordForm({
                 ? "Transcreva aplicações anteriores à criação da conta com a data exata da caderneta física."
                 : "Confirme os dados reais da aplicação. Nenhuma vacina prevista é marcada como aplicada automaticamente."}
             </p>
+            {isEditing && editingVaccine && (
+              <p className="mt-1 text-[11px] text-[#64748B]">
+                Registrado por{" "}
+                <strong className="text-[#172554]">
+                  {editingVaccine.author_name}
+                </strong>
+                {editingVaccine.updated_by && editingVaccine.editor_name && (
+                  <span className="ml-1.5 font-semibold text-[#6D28D9]">
+                    · Última edição por {editingVaccine.editor_name} (
+                    {formatDateTimeBR(editingVaccine.updated_at, timeZone)})
+                  </span>
+                )}
+              </p>
+            )}
           </div>
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
+          disabled={saving || reloadingLatest}
           aria-label="Fechar formulário de vacina"
-          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E2E8F0] text-[#64748B] transition hover:bg-[#F8FAFC] hover:text-[#172554]"
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E2E8F0] text-[#64748B] transition hover:bg-[#F8FAFC] hover:text-[#172554] disabled:opacity-60"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
+
+      {confirmDiscardOpen && (
+        <UnsavedChangesBanner
+          onContinue={() => setConfirmDiscardOpen(false)}
+          onDiscard={() => {
+            setConfirmDiscardOpen(false);
+            onClose();
+          }}
+        />
+      )}
+
+      {conflictMessage && (
+        <ConcurrentEditBanner
+          message={conflictMessage}
+          reloading={reloadingLatest}
+          onReload={() => void handleReloadLatestFromServer()}
+          onCloseWithoutOverwrite={onClose}
+        />
+      )}
 
       {/* 1. Seleção da vacina (Catálogo pesquisável + opção livre) */}
       <div className="space-y-2.5 rounded-2xl border border-[#E2E8F0] bg-[#FAF8FF]/60 p-4">
@@ -1007,6 +1361,7 @@ export function VaccineRecordForm({
                 {doc.crm_number && doc.crm_state
                   ? `${doc.full_name} · CRM ${doc.crm_number}/${doc.crm_state}`
                   : doc.full_name}
+                {!doc.is_active ? " (Arquivado)" : ""}
               </option>
             ))}
           </select>
@@ -1188,7 +1543,7 @@ export function VaccineRecordForm({
           <PhotoUploader
             file={receiptFile}
             onChange={setReceiptFile}
-            disabled={saving}
+            disabled={saving || reloadingLatest}
             label="Anexar imagem privada (metadados EXIF removidos automaticamente)"
           />
         </div>
@@ -1243,15 +1598,15 @@ export function VaccineRecordForm({
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <button
           type="button"
-          onClick={onClose}
-          disabled={saving}
-          className="min-h-11 cursor-pointer rounded-2xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-bold text-[#475569] transition hover:bg-[#F8FAFC]"
+          onClick={requestClose}
+          disabled={saving || reloadingLatest}
+          className="min-h-11 cursor-pointer rounded-2xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-bold text-[#475569] transition hover:bg-[#F8FAFC] disabled:opacity-60"
         >
           Cancelar
         </button>
         <button
           type="submit"
-          disabled={saving || isFutureDate}
+          disabled={saving || reloadingLatest || isFutureDate}
           className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#7C3AED] px-5 py-2.5 text-sm font-extrabold text-white shadow-[0_8px_20px_-4px_rgba(124,58,237,0.4)] transition hover:bg-[#6D28D9] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Check aria-hidden="true" className="h-4 w-4" />

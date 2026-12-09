@@ -290,7 +290,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_appointments")
           .select(
-            "id, family_id, baby_id, doctor_id, title, scheduled_at, location, professional_name, status, reminder_enabled, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_appointments_created_by_fkey(id, full_name)",
+            "id, family_id, baby_id, doctor_id, title, scheduled_at, location, professional_name, status, reminder_enabled, notes, created_by, updated_by, deleted_at, created_at, updated_at, author:profiles!baby_appointments_created_by_fkey(id, full_name), editor:profiles!baby_appointments_updated_by_fkey(id, full_name)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
@@ -300,7 +300,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_vaccines")
           .select(
-            "id, family_id, baby_id, vaccine_name, vaccine_code, dose_code, schedule_source, schedule_version, administered_on, administered_time, dose_label, manufacturer, location_type, clinic_or_location, lot_number, doctor_id, professional_name, administration_route, anatomical_site, adverse_reaction_notes, record_origin, is_historical_entry, verification_status, needs_review, review_reason, receipt_storage_path, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_vaccines_created_by_fkey(id, full_name)",
+            "id, family_id, baby_id, vaccine_name, vaccine_code, dose_code, schedule_source, schedule_version, administered_on, administered_time, dose_label, manufacturer, location_type, clinic_or_location, lot_number, doctor_id, professional_name, administration_route, anatomical_site, adverse_reaction_notes, record_origin, is_historical_entry, verification_status, needs_review, review_reason, receipt_storage_path, notes, created_by, updated_by, deleted_at, created_at, updated_at, author:profiles!baby_vaccines_created_by_fkey(id, full_name), editor:profiles!baby_vaccines_updated_by_fkey(id, full_name)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
@@ -329,7 +329,7 @@ export default async function AppPage({ searchParams }: AppPageProps) {
         supabase
           .from("baby_growth_measurements")
           .select(
-            "id, family_id, baby_id, measured_on, measured_time, weight_kg, height_cm, height_measurement_method, head_circumference_cm, appointment_id, doctor_id, notes, created_by, deleted_at, created_at, updated_at, author:profiles!baby_growth_measurements_created_by_fkey(id, full_name)",
+            "id, family_id, baby_id, measured_on, measured_time, weight_kg, height_cm, height_measurement_method, head_circumference_cm, appointment_id, doctor_id, notes, created_by, updated_by, deleted_at, created_at, updated_at, author:profiles!baby_growth_measurements_created_by_fkey(id, full_name), editor:profiles!baby_growth_measurements_updated_by_fkey(id, full_name)",
           )
           .eq("family_id", famId)
           .eq("baby_id", selectedBabyId)
@@ -444,6 +444,8 @@ export default async function AppPage({ searchParams }: AppPageProps) {
       const appointmentTitleById = new Map<string, string>();
       appointments = (apptsRes.data ?? []).map((row) => {
         const author = firstOrNull(row.author);
+        const editor = firstOrNull(row.editor);
+        const updatedBy = (row.updated_by as string | null) ?? null;
         const docId = (row.doctor_id as string | null) ?? null;
         const linkedDoc = docId ? (doctorById.get(docId) ?? null) : null;
         appointmentTitleById.set(row.id as string, row.title as string);
@@ -472,6 +474,14 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           notes: (row.notes as string | null) ?? null,
           created_by: row.created_by as string,
           author_name: String(author?.full_name || "Responsável"),
+          updated_by: updatedBy,
+          editor_name: updatedBy
+            ? String(
+                editor?.full_name ||
+                  memberNameByUserId.get(updatedBy) ||
+                  "Responsável",
+              )
+            : null,
           deleted_at: (row.deleted_at as string | null) ?? null,
           created_at: row.created_at as string,
           updated_at: row.updated_at as string,
@@ -513,6 +523,8 @@ export default async function AppPage({ searchParams }: AppPageProps) {
 
       vaccines = (vaccinesRes.data ?? []).map((row) => {
         const author = firstOrNull(row.author);
+        const editor = firstOrNull(row.editor);
+        const updatedBy = (row.updated_by as string | null) ?? null;
         const receiptPath = (row.receipt_storage_path as string | null) ?? null;
         if (receiptPath) {
           pathsToSign.add(receiptPath);
@@ -566,6 +578,14 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           notes: (row.notes as string | null) ?? null,
           created_by: row.created_by as string,
           author_name: String(author?.full_name || "Responsável"),
+          updated_by: updatedBy,
+          editor_name: updatedBy
+            ? String(
+                editor?.full_name ||
+                  memberNameByUserId.get(updatedBy) ||
+                  "Responsável",
+              )
+            : null,
           deleted_at: (row.deleted_at as string | null) ?? null,
           created_at: row.created_at as string,
           updated_at: row.updated_at as string,
@@ -574,6 +594,8 @@ export default async function AppPage({ searchParams }: AppPageProps) {
 
       growthMeasurements = (growthRes.data ?? []).map((row) => {
         const author = firstOrNull(row.author);
+        const editor = firstOrNull(row.editor);
+        const updatedBy = (row.updated_by as string | null) ?? null;
         const apptId = (row.appointment_id as string | null) ?? null;
         const docId = (row.doctor_id as string | null) ?? null;
         const linkedDoc = docId ? (doctorById.get(docId) ?? null) : null;
@@ -612,6 +634,14 @@ export default async function AppPage({ searchParams }: AppPageProps) {
           notes: (row.notes as string | null) ?? null,
           created_by: row.created_by as string,
           author_name: String(author?.full_name || "Responsável"),
+          updated_by: updatedBy,
+          editor_name: updatedBy
+            ? String(
+                editor?.full_name ||
+                  memberNameByUserId.get(updatedBy) ||
+                  "Responsável",
+              )
+            : null,
           deleted_at: (row.deleted_at as string | null) ?? null,
           created_at: row.created_at as string,
           updated_at: row.updated_at as string,
