@@ -200,7 +200,7 @@ export function VaccineDigitalCard({
 
       onFeedback(
         "success",
-        `Carteirinha digital de ${babyName} exportada em PDF localmente (sem links públicos).`,
+        `Carteirinha digital de ${babyName} exportada em PDF A4 paisagem (localmente, sem links públicos).`,
       );
     } catch {
       onFeedback(
@@ -224,6 +224,28 @@ export function VaccineDigitalCard({
         vaccines: activeVaccines,
       });
 
+      // Em navegadores móveis (iOS Safari / Chrome Android), iframes 0x0 são ignorados ao imprimir.
+      // Tenta abrir uma visualização limpa em nova aba; se bloqueada por popup, usa iframe local.
+      const printWindow = window.open("", "_blank");
+      if (printWindow) {
+        printWindow.document.open();
+        printWindow.document.write(html);
+        printWindow.document.close();
+        window.setTimeout(() => {
+          try {
+            printWindow.focus();
+            printWindow.print();
+          } catch {
+            // O usuário ainda vê o documento A4 pronto para imprimir manualmente
+          }
+        }, 250);
+        onFeedback(
+          "success",
+          "Visualização A4 paisagem pronta para impressão.",
+        );
+        return;
+      }
+
       const iframe = document.createElement("iframe");
       iframe.style.position = "fixed";
       iframe.style.right = "0";
@@ -239,7 +261,7 @@ export function VaccineDigitalCard({
         iframe.remove();
         onFeedback(
           "error",
-          "Seu navegador bloqueou a visualização de impressão local. Use o botão Baixar PDF.",
+          "Seu navegador bloqueou a visualização de impressão local. Use o botão Exportar PDF.",
         );
         return;
       }
@@ -256,7 +278,7 @@ export function VaccineDigitalCard({
     } catch {
       onFeedback(
         "error",
-        "Não foi possível abrir a impressão A4. Use o botão Baixar PDF.",
+        "Não foi possível abrir a impressão A4. Use o botão Exportar PDF.",
       );
     }
   }
@@ -461,16 +483,16 @@ export function VaccineDigitalCard({
                 type="button"
                 disabled={exportingPdf}
                 onClick={handleDownloadPdf}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-extrabold text-[#6D28D9] shadow-xs transition hover:bg-[#FAF8FF] disabled:opacity-60"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-extrabold text-[#6D28D9] shadow-xs transition hover:bg-[#FAF8FF] disabled:opacity-60"
               >
                 <Download aria-hidden="true" className="h-4 w-4" />
-                <span>{exportingPdf ? "Gerando PDF..." : "Baixar PDF"}</span>
+                <span>{exportingPdf ? "Gerando PDF..." : "Exportar PDF"}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handlePrintA4}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-white/35 bg-white/10 px-3.5 text-xs font-extrabold text-white transition hover:bg-white/20"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-white/35 bg-white/10 px-3.5 text-xs font-extrabold text-white transition hover:bg-white/20"
               >
                 <Printer aria-hidden="true" className="h-4 w-4" />
                 <span>Imprimir A4</span>

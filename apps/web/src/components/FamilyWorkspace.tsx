@@ -296,7 +296,7 @@ export function FamilyWorkspace({
   >(canViewHealthNotes ? "vaccines" : "appointments");
 
   const [vaccinesInitialView, setVaccinesInitialView] =
-    useState<VaccinesViewMode>("calendar");
+    useState<VaccinesViewMode>("overview");
 
   const effectiveHealthSubTab =
     !canViewHealthNotes &&
@@ -867,7 +867,10 @@ export function FamilyWorkspace({
                 {canViewHealthNotes && (
                   <button
                     type="button"
-                    onClick={() => setHealthSubTab("vaccines")}
+                    onClick={() => {
+                      setVaccinesInitialView("overview");
+                      setHealthSubTab("vaccines");
+                    }}
                     className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition ${
                       effectiveHealthSubTab === "vaccines"
                         ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs"

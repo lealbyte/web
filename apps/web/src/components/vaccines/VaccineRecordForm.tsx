@@ -1,9 +1,12 @@
 "use client";
 
 import {
+  AlertCircle,
   AlertTriangle,
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronUp,
   History,
   Info,
   Search,
@@ -11,7 +14,7 @@ import {
   Syringe,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   VACCINE_DOSE_LABELS_PT_BR,
   VACCINE_LOCATION_TYPE_LABELS_PT_BR,
@@ -74,6 +77,7 @@ interface VaccineRecordFormProps {
   prefillSlot?: EvaluatedVaccineSlot | null;
   editingVaccine?: BabyVaccineRecord | null;
   historicalMode?: boolean;
+  initialExpandMoreInfo?: boolean;
   onClose: () => void;
   onSaved: () => void;
   onReloaded?: () => void;
@@ -88,11 +92,21 @@ const ATTACHMENT_KIND_LABELS: Record<VaccineAttachmentKind, string> = {
   other: "Outro documento",
 };
 
+/**
+ * Determina se a dose do card pendente possui correspondência inequívoca
+ * para pré-preenchimento automático (nunca chuta dose ambígua ou genérica).
+ */
+function isUnambiguousSlotDose(slot: EvaluatedVaccineSlot | null): boolean {
+  if (!slot) return false;
+  const code = slot.rule.doseCode;
+  return Boolean(code && code !== "additional_other" && code !== "annual");
+}
+
 function buildVaccineSnapshot(fields: {
   useCustomVaccine: boolean;
   selectedVaccineCode: string;
   customVaccineName: string;
-  doseCode: VaccineDoseCode;
+  doseCode: VaccineDoseCode | "";
   customDoseLabel: string;
   administeredOn: string;
   administeredTime: string;
@@ -129,12 +143,18 @@ export function VaccineRecordForm({
   prefillSlot = null,
   editingVaccine = null,
   historicalMode = false,
+  initialExpandMoreInfo = false,
   onClose,
   onSaved,
   onReloaded,
   onFeedback,
 }: VaccineRecordFormProps) {
   const formTopRef = useRef<HTMLFormElement | null>(null);
+  const vaccineSearchRef = useRef<HTMLInputElement | null>(null);
+  const customVaccineInputRef = useRef<HTMLInputElement | null>(null);
+  const firstDoseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const administeredOnRef = useRef<HTMLInputElement | null>(null);
+
   const todayKey = getLocalDateKey(new Date().toISOString(), timeZone);
   const isEditing = Boolean(editingVaccine);
 
@@ -160,17 +180,13 @@ export function VaccineRecordForm({
       ? editingVaccine.vaccine_name
       : "";
 
-  const initialDoseSuggestion = suggestNextDoseForVaccine({
-    vaccineCode: initialCatalogItem?.code ?? null,
-    scheduleSource: activeSchedule,
-    existingRecords: existingVaccines.filter(
-      (v) => !editingVaccine || v.id !== editingVaccine.id,
-    ),
-  });
-  const initialDoseCode: VaccineDoseCode =
-    editingVaccine?.dose_code ??
-    prefillSlot?.rule.doseCode ??
-    initialDoseSuggestion.suggestedDoseCode;
+  const initialDoseCode: VaccineDoseCode | "" = editingVaccine
+    ? (editingVaccine.dose_code ?? "dose_1")
+    : prefillSlot
+      ? isUnambiguousSlotDose(prefillSlot)
+        ? prefillSlot.rule.doseCode
+        : ""
+      : "";
   const initialCustomDoseLabel = editingVaccine?.dose_label ?? "";
   const initialAdministeredOn =
     editingVaccine?.administered_on ?? (historicalMode ? "" : todayKey);
@@ -191,19 +207,12 @@ export function VaccineRecordForm({
     : initialManufacturer;
   const initialLotNumber = editingVaccine?.lot_number ?? "";
   const initialLocationType: VaccineLocationType | "" =
-    editingVaccine?.location_type ??
-    (activeSchedule === "pni" ? "ubs" : "private_clinic");
+    editingVaccine?.location_type ?? "";
   const initialClinicOrLocation = editingVaccine?.clinic_or_location ?? "";
   const initialDoctorId = editingVaccine?.doctor_id ?? "";
   const initialProfessionalName = editingVaccine?.professional_name ?? "";
-  const initialAdministrationRoute =
-    editingVaccine?.administration_route ??
-    initialCatalogItem?.allowedRoutes[0] ??
-    "";
-  const initialAnatomicalSite =
-    editingVaccine?.anatomical_site ??
-    initialCatalogItem?.suggestedSites[0] ??
-    "";
+  const initialAdministrationRoute = editingVaccine?.administration_route ?? "";
+  const initialAnatomicalSite = editingVaccine?.anatomical_site ?? "";
   const initialIsHistoricalEntry =
     editingVaccine?.is_historical_entry ?? historicalMode;
   const initialRecordOrigin: VaccineRecordOrigin =
@@ -220,10 +229,17 @@ export function VaccineRecordForm({
   );
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [reloadingLatest, setReloadingLatest] = useState(false);
+  const [showMoreInfo, setShowMoreInfo] = useState<boolean>(
+    initialExpandMoreInfo,
+  );
 
   const [useCustomVaccine, setUseCustomVaccine] = useState<boolean>(
     initialUseCustomVaccine,
+  );
+  const [changingVaccine, setChangingVaccine] = useState<boolean>(
+    !initialSelectedVaccineCode && !initialUseCustomVaccine,
   );
   const [catalogSearch, setCatalogSearch] = useState("");
   const [selectedVaccineCode, setSelectedVaccineCode] = useState<string>(
@@ -253,7 +269,9 @@ export function VaccineRecordForm({
     [selectedCatalogItem, activeSchedule, existingVaccines, editingVaccine],
   );
 
-  const [doseCode, setDoseCode] = useState<VaccineDoseCode>(initialDoseCode);
+  const [doseCode, setDoseCode] = useState<VaccineDoseCode | "">(
+    initialDoseCode,
+  );
   const [customDoseLabel, setCustomDoseLabel] = useState<string>(
     initialCustomDoseLabel,
   );
@@ -308,6 +326,35 @@ export function VaccineRecordForm({
     historicalMode ? "card_photo" : "receipt",
   );
   const [saving, setSaving] = useState(false);
+
+  // Foco inteligente na abertura do formulário (desktop e mobile):
+  // - Botão geral: foca o campo "Vacina aplicada"
+  // - Card pendente: mantém a vacina pré-selecionada e foca o primeiro campo ainda necessário
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      if (isEditing) {
+        administeredOnRef.current?.focus();
+        return;
+      }
+      if (!prefillSlot) {
+        if (useCustomVaccine) {
+          customVaccineInputRef.current?.focus();
+        } else {
+          vaccineSearchRef.current?.focus();
+        }
+        return;
+      }
+      // Aberto pelo card de vacina pendente/próxima
+      if (!initialDoseCode) {
+        firstDoseBtnRef.current?.focus();
+      } else {
+        administeredOnRef.current?.focus();
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+    // Executa intencionalmente apenas na montagem do formulário
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [baselineSnapshot, setBaselineSnapshot] = useState<string>(() =>
     buildVaccineSnapshot({
@@ -429,7 +476,7 @@ export function VaccineRecordForm({
   }, [selectedCatalogItem]);
 
   const potentialDuplicate = useMemo(() => {
-    if (!effectiveVaccineName || !administeredOn) return null;
+    if (!effectiveVaccineName || !administeredOn || !doseCode) return null;
     return detectPotentialDuplicateVaccineRecord({
       vaccineCode: selectedCatalogItem?.code ?? null,
       vaccineName: effectiveVaccineName,
@@ -448,7 +495,7 @@ export function VaccineRecordForm({
   ]);
 
   const conflictWarnings = useMemo(() => {
-    if (!administeredOn || !selectedCatalogItem) return [];
+    if (!administeredOn || !selectedCatalogItem || !doseCode) return [];
     return checkVaccineEntryConflicts({
       birthDate: babyBirthDate,
       vaccineCode: selectedCatalogItem.code,
@@ -471,9 +518,29 @@ export function VaccineRecordForm({
 
   const isFutureDate = Boolean(administeredOn && administeredOn > todayKey);
 
+  const filledOptionalCount = [
+    administeredTime.trim(),
+    effectiveManufacturer,
+    lotNumber.trim(),
+    locationType,
+    clinicOrLocation.trim(),
+    doctorId,
+    professionalName.trim(),
+    administrationRoute.trim(),
+    anatomicalSite.trim(),
+    adverseReactionNotes.trim(),
+    notes.trim(),
+    receiptFile ? "file" : "",
+    isHistoricalEntry ? "historical" : "",
+  ].filter(Boolean).length;
+
   function handleSelectCatalogVaccine(item: VaccineCatalogItem) {
+    setFormError(null);
     setUseCustomVaccine(false);
     setSelectedVaccineCode(item.code);
+    setChangingVaccine(false);
+    setCatalogSearch("");
+
     const suggestion = suggestNextDoseForVaccine({
       vaccineCode: item.code,
       scheduleSource: activeSchedule,
@@ -481,9 +548,26 @@ export function VaccineRecordForm({
         (v) => !editingVaccine || v.id !== editingVaccine.id,
       ),
     });
-    setDoseCode(suggestion.suggestedDoseCode);
-    setAdministrationRoute(item.allowedRoutes[0] ?? "");
-    setAnatomicalSite(item.suggestedSites[0] ?? "");
+
+    const isClearSingleDose =
+      suggestion.suggestedDoseCode === "unique" ||
+      Boolean(
+        suggestion.suggestedRule &&
+          suggestion.suggestedDoseCode !== "additional_other" &&
+          suggestion.suggestedDoseCode !== "annual",
+      );
+
+    if (isClearSingleDose) {
+      setDoseCode(suggestion.suggestedDoseCode);
+      window.requestAnimationFrame(() => {
+        administeredOnRef.current?.focus();
+      });
+    } else {
+      setDoseCode("");
+      window.requestAnimationFrame(() => {
+        firstDoseBtnRef.current?.focus();
+      });
+    }
   }
 
   async function handleReloadLatestFromServer() {
@@ -609,27 +693,56 @@ export function VaccineRecordForm({
     }
   }
 
+  function reportError(
+    message: string,
+    focusTarget?: HTMLElement | null,
+  ) {
+    setFormError(message);
+    onFeedback("error", message);
+    window.requestAnimationFrame(() => {
+      if (focusTarget) {
+        focusTarget.focus();
+      } else {
+        formTopRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }
+    });
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFormError(null);
 
     if (!effectiveVaccineName) {
-      onFeedback(
-        "error",
-        "Selecione uma vacina no catálogo ou informe o nome manualmente.",
+      reportError(
+        "Selecione uma vacina aplicada no catálogo ou digite manualmente.",
+        useCustomVaccine
+          ? customVaccineInputRef.current
+          : vaccineSearchRef.current,
       );
       return;
     }
 
+    if (!doseCode) {
+      reportError("Selecione a dose aplicada.", firstDoseBtnRef.current);
+      return;
+    }
+
     if (!administeredOn) {
-      onFeedback("error", "Informe a data real da aplicação.");
+      reportError(
+        "Informe a data real da aplicação.",
+        administeredOnRef.current,
+      );
       return;
     }
 
     // Regra clínica crítica: nunca marcar vacina futura/agendada como aplicada
     if (administeredOn > todayKey) {
-      onFeedback(
-        "error",
+      reportError(
         "Uma vacina futura ou agendada não pode ser marcada como aplicada. Confirme o registro somente após a aplicação real.",
+        administeredOnRef.current,
       );
       return;
     }
@@ -686,22 +799,22 @@ export function VaccineRecordForm({
       notes: notes || null,
     };
 
-    const parsed = isEditing && editingVaccine
-      ? updateVaccineSchema.safeParse({
-          id: editingVaccine.id,
-          expectedUpdatedAt: expectedUpdatedAt ?? "",
-          ...validatedFields,
-        })
-      : createVaccineSchema.safeParse({
-          familyId,
-          babyId,
-          ...validatedFields,
-          idempotencyKey: crypto.randomUUID(),
-        });
+    const parsed =
+      isEditing && editingVaccine
+        ? updateVaccineSchema.safeParse({
+            id: editingVaccine.id,
+            expectedUpdatedAt: expectedUpdatedAt ?? "",
+            ...validatedFields,
+          })
+        : createVaccineSchema.safeParse({
+            familyId,
+            babyId,
+            ...validatedFields,
+            idempotencyKey: crypto.randomUUID(),
+          });
 
     if (!parsed.success) {
-      onFeedback(
-        "error",
+      reportError(
         parsed.error.issues[0]?.message ?? "Verifique os dados da vacina.",
       );
       return;
@@ -740,8 +853,7 @@ export function VaccineRecordForm({
           });
 
         if (uploadError) {
-          onFeedback(
-            "error",
+          reportError(
             `Não foi possível enviar o comprovante privado: ${translateAuthError(uploadError.message)}`,
           );
           return;
@@ -800,7 +912,7 @@ export function VaccineRecordForm({
               .from(PRIVATE_MEDIA_BUCKET)
               .remove([preparedUploadMeta.path]);
           }
-          onFeedback("error", translateAuthError(error.message));
+          reportError(translateAuthError(error.message));
           return;
         }
 
@@ -837,7 +949,7 @@ export function VaccineRecordForm({
               .from(PRIVATE_MEDIA_BUCKET)
               .remove([preparedUploadMeta.path]);
           }
-          onFeedback("error", translateAuthError(error.message));
+          reportError(translateAuthError(error.message));
           return;
         }
       }
@@ -856,7 +968,6 @@ export function VaccineRecordForm({
             uploaded_by: userId,
           });
         if (attError) {
-          // O registro principal já foi salvo e o receipt_storage_path preservado
           onFeedback(
             "success",
             `Vacina salva! Aviso ao registrar anexo adicional: ${translateAuthError(attError.message)}`,
@@ -876,8 +987,7 @@ export function VaccineRecordForm({
       );
       onSaved();
     } catch (err) {
-      onFeedback(
-        "error",
+      reportError(
         err instanceof Error
           ? err.message
           : "Erro inesperado ao salvar a vacina.",
@@ -967,36 +1077,82 @@ export function VaccineRecordForm({
         />
       )}
 
-      {/* 1. Seleção da vacina (Catálogo pesquisável + opção livre) */}
+      {formError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-[#FEF2F2] p-3.5 text-xs font-semibold text-red-900"
+        >
+          <AlertCircle
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
+          />
+          <span>{formError}</span>
+        </div>
+      )}
+
+      {/* 1. Vacina aplicada (obrigatório — catálogo pesquisável + opção livre) */}
       <div className="space-y-2.5 rounded-2xl border border-[#E2E8F0] bg-[#FAF8FF]/60 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label
-            htmlFor="vaccineCatalogSearch"
+            htmlFor={
+              useCustomVaccine ? "customVaccineName" : "vaccineCatalogSearch"
+            }
             className="text-xs font-extrabold text-[#172554]"
           >
-            1. Qual vacina foi aplicada? *
+            1. Vacina aplicada *
           </label>
-          <button
-            type="button"
-            onClick={() => {
-              setUseCustomVaccine((prev) => !prev);
-            }}
-            className="cursor-pointer text-xs font-bold text-[#7C3AED] underline-offset-2 hover:underline"
-          >
-            {useCustomVaccine
-              ? "Voltar para o catálogo pesquisável"
-              : "Não encontrou? Digitar manualmente"}
-          </button>
+          <div className="flex items-center gap-3">
+            {!useCustomVaccine && selectedCatalogItem && !changingVaccine && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChangingVaccine(true);
+                  window.requestAnimationFrame(() => {
+                    vaccineSearchRef.current?.focus();
+                  });
+                }}
+                className="cursor-pointer text-xs font-bold text-[#7C3AED] underline-offset-2 hover:underline"
+              >
+                Trocar vacina
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setUseCustomVaccine((prev) => {
+                  const next = !prev;
+                  if (!next) setChangingVaccine(!selectedVaccineCode);
+                  window.requestAnimationFrame(() => {
+                    if (next) {
+                      customVaccineInputRef.current?.focus();
+                    } else {
+                      vaccineSearchRef.current?.focus();
+                    }
+                  });
+                  return next;
+                });
+              }}
+              className="cursor-pointer text-xs font-bold text-[#7C3AED] underline-offset-2 hover:underline"
+            >
+              {useCustomVaccine
+                ? "Usar catálogo"
+                : "Digitar manualmente"}
+            </button>
+          </div>
         </div>
 
         {useCustomVaccine ? (
           <div>
             <input
+              ref={customVaccineInputRef}
               id="customVaccineName"
               type="text"
-              required
               value={customVaccineName}
-              onChange={(e) => setCustomVaccineName(e.target.value)}
+              onChange={(e) => {
+                setFormError(null);
+                setCustomVaccineName(e.target.value);
+              }}
               placeholder="Ex.: Vacina especial ou imunobiológico fora do catálogo"
               className={FORM_INPUT_CLASS}
             />
@@ -1007,21 +1163,6 @@ export function VaccineRecordForm({
           </div>
         ) : (
           <div className="space-y-2.5">
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
-              />
-              <input
-                id="vaccineCatalogSearch"
-                type="search"
-                value={catalogSearch}
-                onChange={(e) => setCatalogSearch(e.target.value)}
-                placeholder="Buscar por nome, sigla ou doença (ex.: Pneumo 20, Meningo B, Hexa, BCG...)"
-                className={`${FORM_INPUT_CLASS} pl-10`}
-              />
-            </div>
-
             {selectedCatalogItem && (
               <div className="rounded-2xl border border-[#7C3AED] bg-white p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1044,90 +1185,119 @@ export function VaccineRecordForm({
                     ))}
                   </div>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[#475569]">
+                <p className="mt-1 text-[11px] leading-relaxed text-[#475569]">
                   <strong>Protege contra:</strong>{" "}
                   {selectedCatalogItem.preventedDiseases}
                 </p>
               </div>
             )}
 
-            <div
-              role="listbox"
-              aria-label="Catálogo de vacinas"
-              className="max-h-52 space-y-1.5 overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-2"
-            >
-              {filteredCatalog.length === 0 ? (
-                <p className="px-3 py-4 text-center text-xs text-[#64748B]">
-                  Nenhuma vacina encontrada para &ldquo;{catalogSearch}&rdquo;.
-                  Você pode clicar em &ldquo;Digitar manualmente&rdquo; acima.
-                </p>
-              ) : (
-                filteredCatalog.map((item) => {
-                  const selected = selectedVaccineCode === item.code;
-                  return (
-                    <button
-                      key={item.code}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onClick={() => handleSelectCatalogVaccine(item)}
-                      className={`flex w-full cursor-pointer items-start justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
-                        selected
-                          ? "border-[#7C3AED] bg-[#F3EEFF]"
-                          : "border-transparent hover:border-[#E2E8F0] hover:bg-[#F8FAFC]"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#172554]">
-                          {item.displayName}
-                        </p>
-                        <p className="truncate text-[11px] text-[#64748B]">
-                          {item.valencyOrComposition}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {item.availableIn.map((src) => (
-                          <span
-                            key={src}
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                              src === "pni"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-sky-50 text-sky-700"
-                            }`}
-                          >
-                            {src === "pni" ? "PNI" : "SBIm"}
-                          </span>
-                        ))}
-                        {selected && (
-                          <Check className="h-4 w-4 text-[#7C3AED]" />
-                        )}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
+            {(changingVaccine || !selectedCatalogItem) && (
+              <>
+                <div className="relative">
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
+                  />
+                  <input
+                    ref={vaccineSearchRef}
+                    id="vaccineCatalogSearch"
+                    type="search"
+                    enterKeyHint="search"
+                    value={catalogSearch}
+                    onChange={(e) => {
+                      setFormError(null);
+                      setCatalogSearch(e.target.value);
+                    }}
+                    placeholder="Buscar vacina por nome, sigla ou doença (ex.: BCG, Penta, Meningo B...)"
+                    className={`${FORM_INPUT_CLASS} pl-10`}
+                  />
+                </div>
+
+                <div
+                  role="listbox"
+                  aria-label="Catálogo de vacinas"
+                  className="max-h-48 space-y-1.5 overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-2"
+                >
+                  {filteredCatalog.length === 0 ? (
+                    <p className="px-3 py-4 text-center text-xs text-[#64748B]">
+                      Nenhuma vacina encontrada para &ldquo;{catalogSearch}
+                      &rdquo;. Clique em &ldquo;Digitar manualmente&rdquo; acima
+                      se precisar.
+                    </p>
+                  ) : (
+                    filteredCatalog.map((item) => {
+                      const selected = selectedVaccineCode === item.code;
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => handleSelectCatalogVaccine(item)}
+                          className={`flex min-h-11 w-full cursor-pointer items-start justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                            selected
+                              ? "border-[#7C3AED] bg-[#F3EEFF]"
+                              : "border-transparent hover:border-[#E2E8F0] hover:bg-[#F8FAFC]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#172554]">
+                              {item.displayName}
+                            </p>
+                            <p className="truncate text-[11px] text-[#64748B]">
+                              {item.valencyOrComposition}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {item.availableIn.map((src) => (
+                              <span
+                                key={src}
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  src === "pni"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-sky-50 text-sky-700"
+                                }`}
+                              >
+                                {src === "pni" ? "PNI" : "SBIm"}
+                              </span>
+                            ))}
+                            {selected && (
+                              <Check className="h-4 w-4 text-[#7C3AED]" />
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {/* 2. Dose contextual e Data real da aplicação */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="sm:col-span-2">
+      {/* 2. Dose (quando aplicável) e 3. Data da aplicação (obrigatórios) */}
+      <div className="space-y-4">
+        <div>
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-xs font-extrabold text-[#172554]">
-              2. Dose aplicada *
+              2. Dose *
             </span>
             {selectedCatalogItem && doseSuggestion.suggestedRule && (
               <span className="rounded-full bg-[#F3EEFF] px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
-                Sugerida pelo histórico:{" "}
+                Sugerida:{" "}
                 {VACCINE_DOSE_LABELS_PT_BR[doseSuggestion.suggestedDoseCode]} (
                 {doseSuggestion.suggestedRule.phaseLabel})
               </span>
             )}
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {doseSuggestion.availableDoseCodes.map((code) => {
+          <div
+            role="group"
+            aria-label="Selecionar dose da vacina"
+            className="mt-2 flex flex-wrap gap-1.5"
+          >
+            {doseSuggestion.availableDoseCodes.map((code, idx) => {
               const active = doseCode === code;
               const isSuggested =
                 Boolean(selectedCatalogItem) &&
@@ -1135,9 +1305,14 @@ export function VaccineRecordForm({
               return (
                 <button
                   key={code}
+                  ref={idx === 0 ? firstDoseBtnRef : undefined}
                   type="button"
-                  onClick={() => setDoseCode(code)}
-                  className={`min-h-10 cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  aria-pressed={active}
+                  onClick={() => {
+                    setFormError(null);
+                    setDoseCode(code);
+                  }}
+                  className={`min-h-11 cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                     active
                       ? "border-[#7C3AED] bg-[#7C3AED] text-white"
                       : isSuggested
@@ -1166,36 +1341,24 @@ export function VaccineRecordForm({
             htmlFor="vaccineAdministeredOn"
             className="block text-xs font-extrabold text-[#172554]"
           >
-            Data da aplicação *
+            3. Data da aplicação *
           </label>
           <input
+            ref={administeredOnRef}
             id="vaccineAdministeredOn"
             type="date"
-            required
             max={todayKey}
             value={administeredOn}
-            onChange={(e) => setAdministeredOn(e.target.value)}
+            onChange={(e) => {
+              setFormError(null);
+              setAdministeredOn(e.target.value);
+            }}
             className={`mt-1.5 ${FORM_INPUT_CLASS}`}
           />
           <p className="mt-1 text-[11px] text-[#64748B]">
-            Aceita qualquer data passada (inclusive anterior à criação da conta).
+            Aceita qualquer data passada (inclusive doses anteriores à criação
+            da conta).
           </p>
-        </div>
-
-        <div>
-          <label
-            htmlFor="vaccineAdministeredTime"
-            className="block text-xs font-extrabold text-[#172554]"
-          >
-            Horário (opcional)
-          </label>
-          <input
-            id="vaccineAdministeredTime"
-            type="time"
-            value={administeredTime}
-            onChange={(e) => setAdministeredTime(e.target.value)}
-            className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-          />
         </div>
       </div>
 
@@ -1247,22 +1410,82 @@ export function VaccineRecordForm({
         </div>
       )}
 
-      {/* 3. Fabricante, Lote e Local da aplicação */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="vaccineManufacturer"
-            className="block text-xs font-extrabold text-[#172554]"
+      {/* Seção progressiva recolhida por padrão: Mais informações */}
+      <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]/60">
+        <button
+          type="button"
+          aria-expanded={showMoreInfo}
+          aria-controls="vaccine-more-info-panel"
+          onClick={() => setShowMoreInfo((prev) => !prev)}
+          className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#F3EEFF]/60"
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-[#172554]">
+                Mais informações
+              </span>
+              {filledOptionalCount > 0 && (
+                <span className="rounded-full bg-[#F3EEFF] px-2 py-0.5 text-[10px] font-bold text-[#6D28D9]">
+                  {filledOptionalCount} preenchido(s)
+                </span>
+              )}
+            </div>
+            <span className="mt-0.5 block text-[11px] text-[#64748B]">
+              Fabricante, lote, local, profissional, horário, comprovante e
+              observações (opcional)
+            </span>
+          </div>
+          {showMoreInfo ? (
+            <ChevronUp
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-[#6D28D9]"
+            />
+          ) : (
+            <ChevronDown
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-[#64748B]"
+            />
+          )}
+        </button>
+
+        {showMoreInfo && (
+          <div
+            id="vaccine-more-info-panel"
+            className="space-y-4 border-t border-[#E2E8F0] bg-white p-4"
           >
-            Fabricante / laboratório (opcional)
-          </label>
-          <select
-            id="vaccineManufacturer"
-            value={manufacturerSelect}
-            onChange={(e) => setManufacturerSelect(e.target.value)}
-            className={`mt-1.5 ${FORM_INPUT_CLASS}`}
-          >
-            <option value="">Não informado</option>
+            {/* Horário (opcional) */}
+            <div className="sm:max-w-xs">
+              <label
+                htmlFor="vaccineAdministeredTime"
+                className="block text-xs font-extrabold text-[#172554]"
+              >
+                Horário da aplicação (opcional)
+              </label>
+              <input
+                id="vaccineAdministeredTime"
+                type="time"
+                value={administeredTime}
+                onChange={(e) => setAdministeredTime(e.target.value)}
+                className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+              />
+            </div>
+
+            {/* Fabricante, Lote e Local da aplicação */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="vaccineManufacturer"
+                  className="block text-xs font-extrabold text-[#172554]"
+                >
+                  Fabricante / laboratório (opcional)
+                </label>
+                <select
+                  id="vaccineManufacturer"
+                  value={manufacturerSelect}
+                  onChange={(e) => setManufacturerSelect(e.target.value)}
+                  className={`mt-1.5 ${FORM_INPUT_CLASS}`}
+                >
+                  <option value="">Não informado</option>
             {manufacturerOptions.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -1583,6 +1806,9 @@ export function VaccineRecordForm({
             className={`mt-1.5 ${FORM_INPUT_CLASS}`}
           />
         </div>
+      </div>
+          </div>
+        )}
       </div>
 
       <div className="flex items-start gap-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#64748B]">
