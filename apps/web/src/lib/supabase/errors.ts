@@ -25,6 +25,19 @@ export function translateAuthError(message: string): string {
   if (normalized.includes("chk_sleep_non_negative")) {
     return "O horário de término do sono não pode ser anterior ao horário de início.";
   }
+  if (normalized.includes("concurrent_edit_conflict")) {
+    const cleaned = message.replace(/^.*concurrent_edit_conflict:\s*/i, "").trim();
+    return (
+      cleaned ||
+      "Este registro foi alterado por outro responsável enquanto você editava. Recarregue os dados mais recentes antes de salvar."
+    );
+  }
+  if (normalized.includes("40001")) {
+    return "Este registro foi alterado por outro responsável enquanto você editava. Recarregue os dados mais recentes antes de salvar.";
+  }
+  if (normalized.includes("não é permitido alterar família")) {
+    return "Não é permitido alterar família, bebê, autor original ou data de criação de um registro existente.";
+  }
   if (normalized.includes("row-level security") || normalized.includes("42501")) {
     return "Você não tem permissão para realizar esta operação nesta família.";
   }

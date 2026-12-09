@@ -38,7 +38,7 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     const tableMatches = [...sql.matchAll(/CREATE TABLE public\.([a-z_]+)/g)];
     const tables = tableMatches.map((m) => m[1]).filter(Boolean) as string[];
 
-    expect(tables.length).toBeGreaterThanOrEqual(24);
+    expect(tables.length).toBeGreaterThanOrEqual(25);
     expect(tables).toContain("baby_appointments");
     expect(tables).toContain("baby_vaccines");
     expect(tables).toContain("baby_growth_measurements");
@@ -46,6 +46,7 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(tables).toContain("baby_birth_details");
     expect(tables).toContain("baby_vaccine_attachments");
     expect(tables).toContain("vaccination_reminder_preferences");
+    expect(tables).toContain("baby_event_revisions");
 
     for (const table of tables) {
       expect(sql).toContain(
@@ -77,6 +78,7 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(sql).toContain("REVOKE ALL ON FUNCTION public.accept_family_invitation");
     expect(sql).toContain("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;");
     expect(sql).toContain("REVOKE INSERT, UPDATE, DELETE ON public.audit_logs FROM authenticated;");
+    expect(sql).toContain("REVOKE INSERT, UPDATE, DELETE ON public.baby_event_revisions FROM authenticated;");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_sleep_event");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_feeding_event");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.record_diaper_event");
@@ -85,6 +87,10 @@ describe("Guardião de segurança das migrations e variáveis (Fase 1)", () => {
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.soft_delete_event_photo");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.dispatch_event_notifications");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.mark_all_notifications_read");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.update_baby_event");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.protect_immutable_record_fields");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.can_edit_baby_event_row");
+    expect(sql).toContain("CONCURRENT_EDIT_CONFLICT");
     expect(sql).toContain("supabase_realtime");
     expect(sql).toContain("event_type NOT IN ('health_note', 'medication')");
     expect(sql).toContain("SECURITY INVOKER");

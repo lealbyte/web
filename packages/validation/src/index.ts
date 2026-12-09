@@ -773,3 +773,203 @@ export const createGrowthMeasurementSchema = z
       path: ["weightKg"],
     },
   );
+
+// ============================================================================
+// Schemas de edição de registros existentes (com lock otimista expectedUpdatedAt)
+// ============================================================================
+export const updateSleepSchema = z
+  .object({
+    eventId: uuidSchema,
+    expectedUpdatedAt: utcTimestampSchema,
+    startedAt: utcTimestampSchema,
+    endedAt: utcTimestampSchema.nullable().optional(),
+    sleepType: sleepTypeSchema.default("nap"),
+    location: optionalTrimmedText(80, "Local"),
+    notes: optionalTrimmedText(500, "Observações"),
+  })
+  .refine(
+    (data) => {
+      if (!data.endedAt) {
+        return true;
+      }
+      return (
+        new Date(data.endedAt).getTime() >= new Date(data.startedAt).getTime()
+      );
+    },
+    {
+      message: "O horário de término do sono não pode ser anterior ao início.",
+      path: ["endedAt"],
+    },
+  );
+
+export const updateFeedingSchema = z
+  .object({
+    eventId: uuidSchema,
+    expectedUpdatedAt: utcTimestampSchema,
+    occurredAt: utcTimestampSchema,
+    feedingType: feedingTypeSchema,
+    amount: z
+      .number()
+      .min(0, "Quantidade não pode ser negativa.")
+      .max(5000)
+      .nullable()
+      .optional(),
+    unit: feedingUnitSchema.nullable().optional(),
+    breastSide: breastSideSchema.nullable().optional(),
+    leftDurationSec: z.number().int().min(0).max(14400).nullable().optional(),
+    rightDurationSec: z.number().int().min(0).max(14400).nullable().optional(),
+    acceptance: feedingAcceptanceSchema.nullable().optional(),
+    foodDescription: optionalTrimmedText(160, "Descrição do alimento"),
+    notes: optionalTrimmedText(500, "Observações"),
+  })
+  .refine(
+    (data) =>
+      data.amount === null || data.amount === undefined || Boolean(data.unit),
+    {
+      message: "Selecione a unidade ao informar uma quantidade.",
+      path: ["unit"],
+    },
+  );
+
+export const updateDiaperSchema = z.object({
+  eventId: uuidSchema,
+  expectedUpdatedAt: utcTimestampSchema,
+  occurredAt: utcTimestampSchema,
+  diaperKind: diaperKindSchema,
+  consistency: optionalTrimmedText(40, "Característica das fezes"),
+  color: optionalTrimmedText(40, "Cor"),
+  rashObserved: z.boolean().default(false),
+  notes: optionalTrimmedText(500, "Observações"),
+});
+
+export const updateMedicationSchema = z.object({
+  eventId: uuidSchema,
+  expectedUpdatedAt: utcTimestampSchema,
+  occurredAt: utcTimestampSchema,
+  medicationName: z
+    .string()
+    .trim()
+    .min(1, "Informe o nome do medicamento.")
+    .max(120, "Nome do medicamento limitado a 120 caracteres."),
+  doseValue: z
+    .number()
+    .positive("A dose deve ser maior que zero.")
+    .max(10000)
+    .nullable()
+    .optional(),
+  doseUnit: optionalTrimmedText(30, "Unidade da dose"),
+  scheduledAt: utcTimestampSchema.nullable().optional(),
+  administeredAt: utcTimestampSchema.nullable().optional(),
+  guidanceNote: optionalTrimmedText(300, "Orientação informada"),
+  notes: optionalTrimmedText(500, "Observações"),
+});
+
+export const updateHealthNoteSchema = z.object({
+  eventId: uuidSchema,
+  expectedUpdatedAt: utcTimestampSchema,
+  occurredAt: utcTimestampSchema,
+  temperatureCelsius: z
+    .number()
+    .min(30, "Temperatura fora do intervalo esperado (30°C a 45°C).")
+    .max(45, "Temperatura fora do intervalo esperado (30°C a 45°C).")
+    .nullable()
+    .optional(),
+  symptoms: z.array(z.string().trim().min(1).max(60)).max(15).default([]),
+  mood: babyMoodSchema.nullable().optional(),
+  notes: optionalTrimmedText(500, "Observações"),
+});
+
+export const updateSimpleEventSchema = z.object({
+  eventId: uuidSchema,
+  expectedUpdatedAt: utcTimestampSchema,
+  eventType: z.enum(["bath", "activity"]),
+  occurredAt: utcTimestampSchema,
+  subtype: optionalTrimmedText(60, "Tipo"),
+  notes: optionalTrimmedText(500, "Observações"),
+});
+
+export const appointmentStatusSchema = z.enum([
+  "scheduled",
+  "completed",
+  "canceled",
+]);
+
+export const updateAppointmentSchema = z.object({
+  id: uuidSchema,
+  expectedUpdatedAt: utcTimestampSchema,
+  doctorId: z
+    .union([uuidSchema, z.literal("")])
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  title: z
+    .string()
+    .trim()
+    .min(2, "Informe o título da consulta ou compromisso.")
+    .max(120, "Título limitado a 120 caracteres."),
+  scheduledAt: utcTimestampSchema,
+  location: optionalTrimmedText(160, "Local"),
+  professionalName: optionalTrimmedText(120, "Profissional / especialidade"),
+  status: appointmentStatusSchema.optional(),
+  reminderEnabled: z.boolean().default(false),
+  notes: optionalTrimmedText(500, "Observações"),
+});
+
+export const updateGrowthMeasurementSchema = z
+  .object({
+    id: uuidSchema,
+    expectedUpdatedAt: utcTimestampSchema,
+    measuredOn: isoDateOnlySchema,
+    measuredTime: z
+      .union([timeHmSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v.slice(0, 5) : null)),
+    weightKg: z
+      .number()
+      .positive("O peso deve ser maior que zero.")
+      .max(60, "Peso acima do limite aceito (60 kg).")
+      .nullable()
+      .optional(),
+    heightCm: z
+      .number()
+      .positive("A altura deve ser maior que zero.")
+      .max(200, "Altura acima do limite aceito (200 cm).")
+      .nullable()
+      .optional(),
+    heightMeasurementMethod: z
+      .union([heightMeasurementMethodSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    headCircumferenceCm: z
+      .number()
+      .positive("O perímetro cefálico deve ser maior que zero.")
+      .max(80, "Perímetro cefálico acima do limite aceito (80 cm).")
+      .nullable()
+      .optional(),
+    appointmentId: z
+      .union([uuidSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    doctorId: z
+      .union([uuidSchema, z.literal("")])
+      .nullable()
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    notes: optionalTrimmedText(500, "Observações"),
+  })
+  .refine(
+    (data) =>
+      (data.weightKg !== null && data.weightKg !== undefined) ||
+      (data.heightCm !== null && data.heightCm !== undefined) ||
+      (data.headCircumferenceCm !== null &&
+        data.headCircumferenceCm !== undefined),
+    {
+      message:
+        "Informe pelo menos uma medida (peso, altura/comprimento ou perímetro cefálico).",
+      path: ["weightKg"],
+    },
+  );
+

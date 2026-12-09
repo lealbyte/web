@@ -12,5 +12,13 @@ describe("translateAuthError", () => {
     expect(
       translateAuthError("new row violates row-level security policy"),
     ).toContain("não tem permissão");
+    expect(
+      translateAuthError(
+        "CONCURRENT_EDIT_CONFLICT: Este registro foi alterado por João em outra sessão.",
+      ),
+    ).toContain("João");
+    expect(translateAuthError("SQLSTATE 40001")).toContain(
+      "alterado por outro responsável",
+    );
   });
 });

@@ -285,6 +285,21 @@ export interface HealthNoteDetailView {
   mood: BabyMood | null;
 }
 
+export interface EventRevisionRecord {
+  id: string;
+  event_id: string;
+  family_id: string;
+  baby_id: string;
+  revision_number: number;
+  edited_by: string;
+  editor_name?: string | null;
+  editor_relationship?: string | null;
+  edited_at: string;
+  changed_fields: string[];
+  before_snapshot: Record<string, unknown>;
+  after_snapshot: Record<string, unknown>;
+}
+
 export interface TimelineEventRecord {
   id: string;
   family_id: string;
@@ -294,8 +309,12 @@ export interface TimelineEventRecord {
   ended_at: string | null;
   created_at: string;
   created_by: string;
+  updated_at?: string;
+  updated_by?: string | null;
   author_name: string;
   author_relationship: string | null;
+  editor_name?: string | null;
+  editor_relationship?: string | null;
   subtype: string | null;
   notes: string | null;
   sleep?: SleepDetailView | null;
@@ -304,6 +323,7 @@ export interface TimelineEventRecord {
   medication?: MedicationDetailView | null;
   health?: HealthNoteDetailView | null;
   photos?: EventPhotoView[];
+  revisions?: EventRevisionRecord[];
 }
 
 export interface SleepEventRecord {
@@ -546,6 +566,8 @@ export interface BabyAppointmentRecord {
   notes: string | null;
   created_by: string;
   author_name: string;
+  updated_by?: string | null;
+  editor_name?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -698,6 +720,8 @@ export interface BabyVaccineRecord {
   notes: string | null;
   created_by: string;
   author_name: string;
+  updated_by?: string | null;
+  editor_name?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -720,6 +744,8 @@ export interface BabyGrowthMeasurementRecord {
   notes: string | null;
   created_by: string;
   author_name: string;
+  updated_by?: string | null;
+  editor_name?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;

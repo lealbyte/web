@@ -19,7 +19,15 @@ import {
   recordSleepSchema,
   signUpSchema,
   sleepWindowSchema,
+  updateAppointmentSchema,
+  updateDiaperSchema,
+  updateFeedingSchema,
+  updateGrowthMeasurementSchema,
+  updateHealthNoteSchema,
+  updateMedicationSchema,
   updateNotificationPreferencesSchema,
+  updateSimpleEventSchema,
+  updateSleepSchema,
   vaccinationReminderPreferencesSchema,
 } from "./index";
 
@@ -507,6 +515,156 @@ describe("@babycare/validation", () => {
         notifyOnWindowStart: true,
         notifyOverdueReview: true,
         periodicSummaryEnabled: false,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("valida schemas de edição de rotina (7 categorias), consultas e crescimento com lock otimista", () => {
+    const eventId = "55555555-5555-4555-8555-555555555555";
+    const expectedUpdatedAt = "2026-12-08T12:30:00.123456+00:00";
+
+    expect(
+      updateSleepSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        startedAt: "2026-12-08T10:00:00Z",
+        endedAt: "2026-12-08T11:30:00Z",
+        sleepType: "nap",
+        location: "Berço",
+        notes: "Corrigido horário",
+      }).success,
+    ).toBe(true);
+
+    // Término antes do início deve falhar na edição de sono
+    expect(
+      updateSleepSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        startedAt: "2026-12-08T12:00:00Z",
+        endedAt: "2026-12-08T11:00:00Z",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateFeedingSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        occurredAt: "2026-12-08T12:00:00Z",
+        feedingType: "bottle_formula",
+        amount: 150,
+        unit: "ml",
+        acceptance: "good",
+      }).success,
+    ).toBe(true);
+
+    // Quantidade sem unidade deve falhar
+    expect(
+      updateFeedingSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        occurredAt: "2026-12-08T12:00:00Z",
+        feedingType: "bottle_formula",
+        amount: 150,
+        unit: null,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateDiaperSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        occurredAt: "2026-12-08T12:00:00Z",
+        diaperKind: "both",
+        consistency: "normal",
+        rashObserved: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateMedicationSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        occurredAt: "2026-12-08T12:00:00Z",
+        medicationName: "Vitamina D",
+        doseValue: 3,
+        doseUnit: "gotas",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateHealthNoteSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        occurredAt: "2026-12-08T12:00:00Z",
+        temperatureCelsius: 37.2,
+        symptoms: ["Coriza leve"],
+        mood: "sonolento",
+      }).success,
+    ).toBe(true);
+
+    // Temperatura fora dos limites deve falhar
+    expect(
+      updateHealthNoteSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        occurredAt: "2026-12-08T12:00:00Z",
+        temperatureCelsius: 52,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateSimpleEventSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        eventType: "bath",
+        occurredAt: "2026-12-08T12:00:00Z",
+        subtype: "banheira",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateSimpleEventSchema.safeParse({
+        eventId,
+        expectedUpdatedAt,
+        eventType: "activity",
+        occurredAt: "2026-12-08T12:00:00Z",
+        subtype: "passeio",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateAppointmentSchema.safeParse({
+        id: eventId,
+        expectedUpdatedAt,
+        title: "Retorno pediatria",
+        scheduledAt: "2026-12-20T15:00:00Z",
+        status: "scheduled",
+        reminderEnabled: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      updateGrowthMeasurementSchema.safeParse({
+        id: eventId,
+        expectedUpdatedAt,
+        measuredOn: "2026-12-08",
+        measuredTime: "09:30",
+        weightKg: 7.8,
+        heightCm: 68,
+        heightMeasurementMethod: "recumbent_length",
+        headCircumferenceCm: 43,
+      }).success,
+    ).toBe(true);
+
+    // Sem nenhuma medida deve falhar na edição de crescimento
+    expect(
+      updateGrowthMeasurementSchema.safeParse({
+        id: eventId,
+        expectedUpdatedAt,
+        measuredOn: "2026-12-08",
+        weightKg: null,
+        heightCm: null,
+        headCircumferenceCm: null,
       }).success,
     ).toBe(false);
   });
