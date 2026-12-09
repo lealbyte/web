@@ -576,6 +576,389 @@ describe.skipIf(!shouldRun)(
         );
       expect(viewerUpload.error).not.toBeNull();
 
+      // 6.6 Migração 0017 — Edição in-loco, imutabilidade do autor original, histórico de revisões, permissões e lock otimista
+      const paiFeedRes = await clientPaiA.rpc("record_feeding_event", {
+        p_family_id: famAId,
+        p_baby_id: baby1Id,
+        p_occurred_at: "2026-12-06T15:00:00Z",
+        p_feeding_type: "bottle_formula",
+        p_amount: 100,
+        p_unit: "ml",
+        p_acceptance: "good",
+        p_notes: "Inicial Pai A",
+        p_idempotency_key: crypto.randomUUID(),
+      });
+      expect(paiFeedRes.error).toBeNull();
+      const paiFeedId = paiFeedRes.data as string;
+
+      const paiFeedRow = await clientPaiA
+        .from("baby_events")
+        .select("id, updated_at, created_at")
+        .eq("id", paiFeedId)
+        .single();
+      expect(paiFeedRow.error).toBeNull();
+      const paiFeedInitialUpdatedAt = paiFeedRow.data!.updated_at as string;
+
+      // Positivo 1: Cuidadora (Babá A) edita o PRÓPRIO evento via RPC atômica update_baby_event
+      const babaFeedBefore = await clientBabaA
+        .from("baby_events")
+        .select("updated_at")
+        .eq("id", feedEventId)
+        .single();
+      expect(babaFeedBefore.error).toBeNull();
+      const babaFeedUpdatedAt1 = babaFeedBefore.data!.updated_at as string;
+
+      const babaEditRes = await clientBabaA.rpc("update_baby_event", {
+        p_event_id: feedEventId,
+        p_expected_updated_at: babaFeedUpdatedAt1,
+        p_event_type: "feeding",
+        p_occurred_at: "2026-12-06T12:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Editado pela própria Babá A",
+        p_details: {
+          feeding_type: "bottle_formula",
+          amount: 210,
+          unit: "ml",
+          acceptance: "good",
+        },
+      });
+      expect(babaEditRes.error).toBeNull();
+      const babaEditPayload = babaEditRes.data as {
+        updated_at: string;
+        revision_number: number;
+        changed_fields: string[];
+      };
+      expect(babaEditPayload.revision_number).toBe(1);
+      expect(babaEditPayload.changed_fields).toContain("notes");
+      expect(babaEditPayload.changed_fields).toContain("feeding.amount");
+
+      const feedCheckAfterBaba = await clientPaiA
+        .from("baby_events")
+        .select("created_by, updated_by, notes, feeding:feeding_details(amount)")
+        .eq("id", feedEventId)
+        .single();
+      expect(feedCheckAfterBaba.error).toBeNull();
+      expect(feedCheckAfterBaba.data?.created_by).toBe(babaAId);
+      expect(feedCheckAfterBaba.data?.updated_by).toBe(babaAId);
+      expect(feedCheckAfterBaba.data?.notes).toBe("Editado pela própria Babá A");
+      const feedDetail1 = Array.isArray(feedCheckAfterBaba.data?.feeding)
+        ? feedCheckAfterBaba.data?.feeding[0]
+        : feedCheckAfterBaba.data?.feeding;
+      expect((feedDetail1 as { amount: number })?.amount).toBe(210);
+
+      const revCheck1 = await clientPaiA
+        .from("baby_event_revisions")
+        .select("revision_number, edited_by, before_snapshot, after_snapshot")
+        .eq("event_id", feedEventId)
+        .order("revision_number", { ascending: false });
+      expect(revCheck1.error).toBeNull();
+      expect(revCheck1.data?.length).toBe(1);
+      expect(revCheck1.data?.[0]?.edited_by).toBe(babaAId);
+      expect(
+        (revCheck1.data?.[0]?.before_snapshot as { feeding?: { amount?: number } })
+          ?.feeding?.amount,
+      ).toBe(180);
+      expect(
+        (revCheck1.data?.[0]?.after_snapshot as { feeding?: { amount?: number } })
+          ?.feeding?.amount,
+      ).toBe(210);
+
+      // Positivo 2: Administrador (Pai A) edita evento da Babá A -> autor original (babaAId) permanece intacto!
+      const babaFeedUpdatedAt2 = babaEditPayload.updated_at;
+      const paiEditBabaEventRes = await clientPaiA.rpc("update_baby_event", {
+        p_event_id: feedEventId,
+        p_expected_updated_at: babaFeedUpdatedAt2,
+        p_event_type: "feeding",
+        p_occurred_at: "2026-12-06T12:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Revisado pelo Pai A",
+        p_details: {
+          feeding_type: "bottle_formula",
+          amount: 220,
+          unit: "ml",
+          acceptance: "good",
+        },
+      });
+      expect(paiEditBabaEventRes.error).toBeNull();
+      const paiEditPayload = paiEditBabaEventRes.data as {
+        revision_number: number;
+      };
+      expect(paiEditPayload.revision_number).toBe(2);
+
+      const feedCheckAfterPai = await clientPaiA
+        .from("baby_events")
+        .select("created_by, updated_by, notes")
+        .eq("id", feedEventId)
+        .single();
+      expect(feedCheckAfterPai.error).toBeNull();
+      expect(feedCheckAfterPai.data?.created_by).toBe(babaAId);
+      expect(feedCheckAfterPai.data?.updated_by).toBe(paiAId);
+      expect(feedCheckAfterPai.data?.notes).toBe("Revisado pelo Pai A");
+
+      const revCheck2 = await clientPaiA
+        .from("baby_event_revisions")
+        .select("revision_number, edited_by")
+        .eq("event_id", feedEventId)
+        .order("revision_number", { ascending: false });
+      expect(revCheck2.error).toBeNull();
+      expect(revCheck2.data?.length).toBe(2);
+      expect(revCheck2.data?.[0]?.revision_number).toBe(2);
+      expect(revCheck2.data?.[0]?.edited_by).toBe(paiAId);
+      expect(revCheck2.data?.[1]?.revision_number).toBe(1);
+      expect(revCheck2.data?.[1]?.edited_by).toBe(babaAId);
+
+      // Negativo 1: Conflito de edição simultânea (lock otimista 40001 / CONCURRENT_EDIT_CONFLICT)
+      const staleConflictRes = await clientPaiA.rpc("update_baby_event", {
+        p_event_id: feedEventId,
+        p_expected_updated_at: babaFeedUpdatedAt1,
+        p_event_type: "feeding",
+        p_occurred_at: "2026-12-06T12:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Tentativa obsoleta",
+        p_details: {
+          feeding_type: "bottle_formula",
+          amount: 250,
+          unit: "ml",
+          acceptance: "good",
+        },
+      });
+      expect(staleConflictRes.error).not.toBeNull();
+      expect(
+        staleConflictRes.error?.code === "40001" ||
+          staleConflictRes.error?.message.includes("CONCURRENT_EDIT_CONFLICT"),
+      ).toBe(true);
+
+      // Negativo 2: Cuidadora NÃO edita evento de outro responsável (RPC nem UPDATE direto em baby_events/feeding_details)
+      const babaEditPaiEvent = await clientBabaA.rpc("update_baby_event", {
+        p_event_id: paiFeedId,
+        p_expected_updated_at: paiFeedInitialUpdatedAt,
+        p_event_type: "feeding",
+        p_occurred_at: "2026-12-06T15:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Invasão RPC",
+        p_details: {
+          feeding_type: "bottle_formula",
+          amount: 150,
+          unit: "ml",
+          acceptance: "good",
+        },
+      });
+      expect(babaEditPaiEvent.error).not.toBeNull();
+
+      const babaDirectUpdateParent = await clientBabaA
+        .from("baby_events")
+        .update({ notes: "Invasão direta" })
+        .eq("id", paiFeedId)
+        .select("id");
+      expect(babaDirectUpdateParent.data ?? []).toEqual([]);
+
+      const babaDirectUpdateDetail = await clientBabaA
+        .from("feeding_details")
+        .update({ amount: 999 })
+        .eq("event_id", paiFeedId)
+        .select("event_id");
+      expect(babaDirectUpdateDetail.data ?? []).toEqual([]);
+
+      // Negativo 3: Cuidadora sem canViewHealthNotes NÃO lê revisões nem edita evento de medicamento
+      const medEventId = medRes.data as string;
+      const medBefore = await clientPaiA
+        .from("baby_events")
+        .select("updated_at")
+        .eq("id", medEventId)
+        .single();
+      expect(medBefore.error).toBeNull();
+      const medUpdatedAt = medBefore.data!.updated_at as string;
+
+      const paiEditMed = await clientPaiA.rpc("update_baby_event", {
+        p_event_id: medEventId,
+        p_expected_updated_at: medUpdatedAt,
+        p_event_type: "medication",
+        p_occurred_at: "2026-12-06T09:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Ajuste médico de dose",
+        p_details: {
+          medication_name: "Vitamina D",
+          dose_value: 3,
+          dose_unit: "gotas",
+          scheduled_at: null,
+          administered_at: "2026-12-06T09:00:00Z",
+          guidance_note: null,
+        },
+      });
+      expect(paiEditMed.error).toBeNull();
+
+      const babaHiddenMedRevisions = await clientBabaA
+        .from("baby_event_revisions")
+        .select("id")
+        .eq("event_id", medEventId);
+      expect(babaHiddenMedRevisions.error).toBeNull();
+      expect(babaHiddenMedRevisions.data).toEqual([]);
+
+      const babaEditMed = await clientBabaA.rpc("update_baby_event", {
+        p_event_id: medEventId,
+        p_expected_updated_at: (paiEditMed.data as { updated_at: string })
+          .updated_at,
+        p_event_type: "medication",
+        p_occurred_at: "2026-12-06T09:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Bloqueado",
+        p_details: {
+          medication_name: "Vitamina D",
+          dose_value: 5,
+          dose_unit: "gotas",
+          scheduled_at: null,
+          administered_at: "2026-12-06T09:00:00Z",
+          guidance_note: null,
+        },
+      });
+      expect(babaEditMed.error).not.toBeNull();
+
+      // Negativo 4: Usuário viewer NÃO edita via RPC nem via UPDATE direto
+      const viewerEditRpc = await clientViewerA.rpc("update_baby_event", {
+        p_event_id: paiFeedId,
+        p_expected_updated_at: paiFeedInitialUpdatedAt,
+        p_event_type: "feeding",
+        p_occurred_at: "2026-12-06T15:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Viewer hack",
+        p_details: {
+          feeding_type: "bottle_formula",
+          amount: 110,
+          unit: "ml",
+          acceptance: "good",
+        },
+      });
+      expect(viewerEditRpc.error).not.toBeNull();
+
+      const viewerEditDirect = await clientViewerA
+        .from("baby_events")
+        .update({ notes: "Viewer hack" })
+        .eq("id", paiFeedId)
+        .select("id");
+      expect(viewerEditDirect.data ?? []).toEqual([]);
+
+      // Negativo 5: Outra família (Pai B) NÃO lê revisões nem edita eventos da Família A
+      const paiBReadRevs = await clientPaiB
+        .from("baby_event_revisions")
+        .select("id")
+        .eq("family_id", famAId);
+      expect(paiBReadRevs.error).toBeNull();
+      expect(paiBReadRevs.data).toEqual([]);
+
+      const paiBEditA = await clientPaiB.rpc("update_baby_event", {
+        p_event_id: paiFeedId,
+        p_expected_updated_at: paiFeedInitialUpdatedAt,
+        p_event_type: "feeding",
+        p_occurred_at: "2026-12-06T15:00:00Z",
+        p_ended_at: null,
+        p_subtype: null,
+        p_notes: "Outro pai hack",
+        p_details: {
+          feeding_type: "bottle_formula",
+          amount: 110,
+          unit: "ml",
+          acceptance: "good",
+        },
+      });
+      expect(paiBEditA.error).not.toBeNull();
+
+      // Negativo 6: Trigger de imutabilidade bloqueia alteração de created_by e created_at mesmo pelo admin
+      const hijackCreatedBy = await clientPaiA
+        .from("baby_events")
+        .update({ created_by: babaAId })
+        .eq("id", paiFeedId);
+      expect(hijackCreatedBy.error).not.toBeNull();
+
+      const hijackCreatedAt = await clientPaiA
+        .from("baby_events")
+        .update({ created_at: "2020-01-01T00:00:00Z" })
+        .eq("id", paiFeedId);
+      expect(hijackCreatedAt.error).not.toBeNull();
+
+      // Negativo 7: Escrita direta em baby_event_revisions bloqueada para usuários autenticados
+      const directInsertRevision = await clientPaiA
+        .from("baby_event_revisions")
+        .insert({
+          event_id: paiFeedId,
+          family_id: famAId,
+          baby_id: baby1Id,
+          revision_number: 99,
+          edited_by: paiAId,
+          changed_fields: ["notes"],
+          before_snapshot: {},
+          after_snapshot: {},
+        });
+      expect(directInsertRevision.error).not.toBeNull();
+
+      // Positivo + Negativo 8: Saúde (baby_appointments) — updated_by, lock otimista, imutabilidade de created_by e bloqueio externo/viewer
+      const apptInsert = await clientPaiA
+        .from("baby_appointments")
+        .insert({
+          family_id: famAId,
+          baby_id: baby1Id,
+          title: "Pediatria inicial",
+          scheduled_at: "2026-12-20T14:00:00Z",
+          idempotency_key: crypto.randomUUID(),
+          created_by: paiAId,
+        })
+        .select("id, updated_at")
+        .single();
+      expect(apptInsert.error).toBeNull();
+      const apptId = apptInsert.data!.id as string;
+      const apptInitialUpdatedAt = apptInsert.data!.updated_at as string;
+
+      const apptUpdateOk = await clientPaiA
+        .from("baby_appointments")
+        .update({ title: "Pediatria revisada", updated_by: paiAId })
+        .eq("id", apptId)
+        .eq("family_id", famAId)
+        .eq("updated_at", apptInitialUpdatedAt)
+        .select("id, created_by, updated_by");
+      expect(apptUpdateOk.error).toBeNull();
+      expect(apptUpdateOk.data?.length).toBe(1);
+      expect(apptUpdateOk.data?.[0]?.created_by).toBe(paiAId);
+      expect(apptUpdateOk.data?.[0]?.updated_by).toBe(paiAId);
+
+      // Tentativa com updated_at obsoleto deve retornar [] (lock otimista bloqueia sobrescrita)
+      const apptStaleUpdate = await clientPaiA
+        .from("baby_appointments")
+        .update({ title: "Sobrescrita obsoleta", updated_by: paiAId })
+        .eq("id", apptId)
+        .eq("family_id", famAId)
+        .eq("updated_at", apptInitialUpdatedAt)
+        .select("id");
+      expect(apptStaleUpdate.error).toBeNull();
+      expect(apptStaleUpdate.data).toEqual([]);
+
+      // Trigger de imutabilidade impede alteração de created_by em baby_appointments
+      const apptImmutableAuthor = await clientPaiA
+        .from("baby_appointments")
+        .update({ created_by: babaAId })
+        .eq("id", apptId);
+      expect(apptImmutableAuthor.error).not.toBeNull();
+
+      // Outra família e viewer não conseguem alterar a consulta
+      const apptPaiBUpdate = await clientPaiB
+        .from("baby_appointments")
+        .update({ title: "Invasão Família B" })
+        .eq("id", apptId)
+        .select("id");
+      expect(apptPaiBUpdate.data ?? []).toEqual([]);
+
+      const apptViewerUpdate = await clientViewerA
+        .from("baby_appointments")
+        .update({ title: "Invasão Viewer" })
+        .eq("id", apptId)
+        .select("id");
+      expect(apptViewerUpdate.data ?? []).toEqual([]);
+
       // 7. Pai A revoga acesso da Babá A -> bloqueio imediato no banco E no Storage
       const revokeRes = await clientPaiA.rpc("revoke_family_member", {
         p_family_member_id: babaMemberId,
@@ -608,6 +991,6 @@ describe.skipIf(!shouldRun)(
         .eq("family_id", famAId);
       expect(auditCheck.error).toBeNull();
       expect((auditCheck.data ?? []).length).toBeGreaterThanOrEqual(8);
-    }, 35_000);
+    }, 50_000);
   },
 );
